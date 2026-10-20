@@ -4,7 +4,7 @@
 
 **Working name:** Smart Reckoning
 **Author:** Teoman Dogan · **Supervisor:** Dr. Tautvydas Fyleris
-**Kaunas University of Technology, Faculty of Informatics** · Updated 20 Oct 2026 (evening)
+**Kaunas University of Technology, Faculty of Informatics** · Updated 21 Oct 2026
 
 ## The idea in one paragraph
 
@@ -27,16 +27,15 @@ No code, no data, no measurements, no trained model.
 ## Semester 3 — now (practical work)
 
 - [x] **Step 1: Build Zandronum 3.2.1 from source.** Done 20 Oct 2026.
-  - Server-only build in WSL 2 (Ubuntu 24.04) with `SmartReckoning/build_server_wsl.sh` → `~/zandronum/build/zandronum-server` (reports `3.2.1-r250804-2140`, same as the installed exe)
-  - Start it with `SmartReckoning/run_server_wsl.sh [map]`; it prints the address to join
-  - Join from PowerShell in `ZandronumSetup`: `.\zandronum.exe -iwad doom2.wad -connect <WSL IP>:10666`
-  - Tested: the stock Windows client connected and played MAP01 co-op; monsters behave normally
-- [ ] **Step 2: Instrumentation and baseline.** In progress (20 Oct 2026).
-  - [x] Code repository `smart-reckoning` set up: stock 3.2.1 as the first commit, every thesis change as its own commit. Delivered as `SmartReckoning/smart-reckoning.bundle`.
+  - Server-only build in WSL 2 (Ubuntu 24.04), stamped `3.2.1-r250804-2140` like the official exe, so the stock Windows client connects
+  - Tested: the stock Windows client played MAP01 co-op on it; monsters behave normally
+- [ ] **Step 2: Instrumentation and baseline.** In progress.
+  - [x] Repository `smart-reckoning` in the Thesis Project folder: stock 3.2.1 as the first commit, every thesis change as its own commit (21 Oct 2026)
   - [x] Server instrumentation (`engine/src/smartreckoning/`, `+sr_log 1`): counts every message by cause (monster, missile, player, other actor, world), packets and bytes on the wire, and writes per-tic CSV logs of monsters and players
-  - [x] Unattended bot runs (`scripts/bot_run.sh`): first MAP01 vs NUTS baseline, see `docs/findings.md` in the repo. Logs are in `data/runs/`.
-  - [ ] Clone the repo in WSL, push it to a private GitHub repo, build (see README)
-  - [ ] Human-played baseline runs on MAP01 and NUTS (and repeat the bot runs several times for statistics)
+  - [x] Unattended bot runs (`scripts/bot_run.sh`): first MAP01 vs NUTS baseline, see [findings.md](findings.md). Logs are in `Thesis Project/data/runs/`.
+  - [ ] Build the instrumented server in WSL from this folder (`scripts/build_server.sh`)
+  - [ ] Human-played baseline runs on MAP01 and NUTS, and repeat the bot runs several times for statistics
+  - [ ] Optional: push to a private GitHub repo as a backup
 - [ ] Step 3: Collect monster trajectories, train the GRU, and compare it offline against linear dead reckoning (first real result)
 - [ ] Step 4: Export to ONNX, run it inside the engine, and check that server and client predict identically
 - [ ] Step 5: Add the relevance factor and adaptive threshold, then run live A/B tests
@@ -74,4 +73,4 @@ So in crowded maps, monster direction-change messages are almost all the traffic
 
 ---
 
-*This file is the progress log of the thesis. Paths like `FirstSemester/...`, `ClaudeSubFolder/...` and `data/runs/` refer to the `Thesis Project` folder on Windows, not to this repository. A copy is kept there as `THESIS_STATUS.md`.*
+*This file is the progress log of the thesis. Paths like `FirstSemester/...`, `ClaudeSubFolder/...` and `data/runs/` refer to the `Thesis Project` folder on Windows (one level above this repository).*

@@ -5,8 +5,7 @@
 #   bash scripts/bot_run.sh <map01|nuts|mapNN> [seconds=90] [bots=2] [extra server args...]
 #
 # Needs both builds:
-#   engine/build/zandronum-server     (scripts/build_server.sh)
-#   engine/build-client/zandronum     (scripts/build_headless_client.sh)
+#   scripts/build_server.sh and scripts/build_headless_client.sh
 #
 # Why a spectator client: the server only sends traffic to connected clients,
 # and a spectator receives the same monster updates as a player. The bots are
@@ -16,13 +15,13 @@
 #              SR_PORT (default 10666)
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 THESIS="/mnt/c/KaunasTechnicalUniversity/Thesis Project"
 SETUP="${SR_SETUP:-$THESIS/ZandronumSetup}"
 DATA="${SR_DATA:-$THESIS/data/runs}"
 PORT="${SR_PORT:-10666}"
-SERVER="$REPO/engine/build/zandronum-server"
-CLIENT="$REPO/engine/build-client/zandronum"
+SERVER="$SERVER_BIN"
+CLIENT="$CLIENT_BIN"
 
 ARG="${1:-map01}"; SECONDS_TO_RUN="${2:-90}"; BOTS="${3:-2}"
 shift $(( $# < 3 ? $# : 3 ))

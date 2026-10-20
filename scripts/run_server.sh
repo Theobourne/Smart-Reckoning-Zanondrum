@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Starts the instrumented Zandronum server in co-op with measurement on.
 #
-#   bash ~/smart-reckoning/scripts/run_server.sh            -> Doom II MAP01 (low density)
-#   bash ~/smart-reckoning/scripts/run_server.sh nuts       -> NUTS.WAD (high density)
-#   bash ~/smart-reckoning/scripts/run_server.sh map07      -> any other Doom II map
+#   bash scripts/run_server.sh            -> Doom II MAP01 (low density)
+#   bash scripts/run_server.sh nuts       -> NUTS.WAD (high density)
+#   bash scripts/run_server.sh map07      -> any other Doom II map
 #
 # Extra arguments after the map are passed to the server, e.g.
-#   bash ~/smart-reckoning/scripts/run_server.sh nuts +sr_log_every 5
+#   bash scripts/run_server.sh nuts +sr_log_every 5
 #
 # Environment overrides:
 #   SR_SETUP   folder with doom2.wad / NUTS.WAD (default: the Windows ZandronumSetup folder)
@@ -14,11 +14,11 @@
 #   SR_LOG=0   run without measurement (stock behaviour, for comparison)
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 THESIS="/mnt/c/KaunasTechnicalUniversity/Thesis Project"
 SETUP="${SR_SETUP:-$THESIS/ZandronumSetup}"
 DATA="${SR_DATA:-$THESIS/data/runs}"
-SERVER="$REPO/engine/build/zandronum-server"
+SERVER="$SERVER_BIN"
 
 ARG="${1:-map01}"
 shift || true
@@ -42,7 +42,7 @@ echo "Logs: $DATA"
 echo "Type 'sr_stats' here for live totals. Stop with Ctrl+C."
 echo
 
-cd "$REPO/engine/build"
+cd "$SERVER_BUILD"
 exec "$SERVER" -host -iwad "$SETUP/doom2.wad" "${EXTRA[@]}" \
     +cooperative 1 \
     +skill 3 \

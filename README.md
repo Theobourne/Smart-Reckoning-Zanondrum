@@ -19,10 +19,13 @@ Game data (`doom2.wad`, `NUTS.WAD`) is not in the repository. `doom2.wad` is com
 
 ## Build and run (WSL)
 
+The working copy lives in the Windows folder `C:\KaunasTechnicalUniversity\Thesis Project\smart-reckoning`, which WSL sees as `/mnt/c/KaunasTechnicalUniversity/Thesis Project/smart-reckoning`. Build output goes to `~/.cache/smart-reckoning/` in WSL, because compiling on the Windows drive is slow (see `scripts/common.sh`).
+
 ```bash
-bash ~/smart-reckoning/scripts/build_server.sh      # once, and after every code change
-bash ~/smart-reckoning/scripts/run_server.sh        # MAP01, measurement on
-bash ~/smart-reckoning/scripts/run_server.sh nuts   # NUTS.WAD
+cd "/mnt/c/KaunasTechnicalUniversity/Thesis Project/smart-reckoning"
+bash scripts/build_server.sh      # once, and after every code change
+bash scripts/run_server.sh        # MAP01, measurement on
+bash scripts/run_server.sh nuts   # NUTS.WAD
 ```
 
 The run script prints the command to join from the stock Windows Zandronum 3.2.1 client. The build is stamped with the official 3.2.1 revision (`engine/src/gitinfo.h`), so the stock client is accepted.
@@ -49,7 +52,7 @@ The instrumentation only observes. With `sr_log 0` the server behaves exactly li
 Summarise a run:
 
 ```bash
-python3 ~/smart-reckoning/analysis/summarize_run.py "/mnt/c/KaunasTechnicalUniversity/Thesis Project/data/runs"
+python3 analysis/summarize_run.py "/mnt/c/KaunasTechnicalUniversity/Thesis Project/data/runs"
 ```
 
 ## Key finding so far

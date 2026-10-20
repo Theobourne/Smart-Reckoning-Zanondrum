@@ -134,6 +134,7 @@ def summarize_predictability(prefix):
             ppos[(int(r["tic"]), int(r["netid"]))] = (float(r["x"]), float(r["y"]))
 
     prev_dir = {}
+    prev_pos = {}  # netid -> (tic, x, y)
     hits = Counter()
     n = 0
     per_type = defaultdict(Counter)
@@ -143,6 +144,14 @@ def summarize_predictability(prefix):
         mpos = {int(r["netid"]): (float(r["x"]), float(r["y"])) for r in rows}
         for r in rows:
             nid, md = int(r["netid"]), int(r["movedir"])
+            x, y = float(r["x"]), float(r["y"])
+            if int(r["move_bits"]) & CM_MOVEDIR:
+                p = prev_pos.get(nid)
+                if p is not None and p[0] == tic - 1:  # only exact with sr_log_every 1
+                    hits["consecutive"] += 1
+                    if abs(x - p[1]) < 0.01 and abs(y - p[2]) < 0.01:
+                        hits["stuck"] += 1
+            prev_pos[nid] = (tic, x, y)
             if int(r["move_bits"]) & CM_MOVEDIR and nid in prev_dir:
                 n += 1
                 t = per_type[r["type"]]
@@ -164,6 +173,9 @@ def summarize_predictability(prefix):
     print(f"Direction-change messages analysed: {n}")
     if n == 0:
         return
+    if hits["consecutive"]:
+        print(f"  monster did not move since the previous tic: {100 * hits['stuck'] / hits['consecutive']:5.1f}%"
+              f"  (of {hits['consecutive']} with a row for the previous tic)")
     print(f"  predictor 'same direction'  correct: {100 * hits['same'] / n:5.1f}%")
     if hits["with_target"]:
         print(f"  predictor 'direct route'    correct: {100 * hits['direct'] / hits['with_target']:5.1f}%"

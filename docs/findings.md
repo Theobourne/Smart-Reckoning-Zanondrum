@@ -24,3 +24,28 @@ Open questions to settle with data:
 1. What share of monster bytes are MoveThing messages, compared with state changes, attacks, sounds and deaths?
 2. How does that share grow from MAP01 to NUTS?
 3. How often does the direct-route rule predict the direction correctly, i.e. how much is left for a learned model?
+
+## 2. First baseline measurements (20 Oct 2026, bot runs)
+
+**Runs:** `20261020-195410_map01` and `20261020-195555_map01` (NUTS; the file label was added later). **Setup:** `scripts/bot_run.sh` (instrumented server and 2 bots, with one headless spectator client receiving the traffic), co-op, skill 3, 90 s each, run in Claude's cloud workspace. These are single runs, so treat them as indicative until repeated.
+
+| | MAP01 | NUTS |
+|---|---|---|
+| Monsters alive / awake (mean) | 23 / 5 | 10,594 / 1,137 |
+| Traffic to the client (wire, after Huffman) | 1.9 KB/s | **75.5 KB/s** |
+| Share of command bytes caused by monsters | 10% | **92%** |
+| Monster MoveThing messages | 11 /s | 7,310 /s |
+| … of which direction changes | 84% | **97%** |
+| MoveThing share of monster bytes | 62% | 85% |
+| Direction changes per awake monster | ~1.9 /s | ~6.3 /s |
+| Direction-change messages where the monster did not move that tic | 2.6% | **26%** |
+| "Same direction" predictor correct | 21% | 20% |
+| "Direct route" predictor correct | 33% | 16% |
+
+**Reading:**
+
+1. At high monster density, monster traffic dominates and is almost entirely direction-change MoveThing messages. This confirms the target from section 1 with data.
+2. In crowds, monsters re-pick a direction much more often, and a quarter of those messages describe a monster that did not move at all (blocked by other monsters). Suppressing or batching these is a cheap first saving, independent of any learned model. It could serve as a strong non-ML baseline for the thesis.
+3. The trivial predictors are weak, especially in crowds where the direct route is usually blocked and the random fallback in `P_NewChaseDir` decides. A learned model needs features about blocking (neighbouring monsters, walls), not only the target direction.
+
+**Caveats:** bots are not humans, the numbers are for one client (traffic scales with the number of clients), and the runs are not yet seeded for exact repetition.

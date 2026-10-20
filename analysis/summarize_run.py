@@ -21,7 +21,8 @@ What it reports
      - "direct" : the direct-route rule at the start of P_NewChaseDir
                   (head diagonally towards the target if both axis offsets
                   exceed 10 map units, otherwise along the dominant axis)
-   This is an upper-level sanity check for Step 3, not the final model.
+   This is a first sanity check for Step 3, not the final model. With
+   sr_log_every N > 1 the comparison is against the direction N tics earlier.
 """
 
 import csv
@@ -101,41 +102,65 @@ def summarize_traffic(stats, commands):
                 print(f"  {r['command']:<28} {int(r['msgs']):9d} msgs  {100 * int(r['bytes']) / tot:5.1f}% of monster bytes")
 
 
-def summarize_predictability(monsters, players):
-    if not monsters:
+def iter_csv(path):
+    with open(path, newline="") as f:
+        yield from csv.DictReader(f)
+
+
+def iter_tics(path):
+    """Yield (tic, rows) groups from a per-tic CSV without loading it all."""
+    group, current = [], None
+    for r in iter_csv(path):
+        t = int(r["tic"])
+        if current is not None and t != current:
+            yield current, group
+            group = []
+        current = t
+        group.append(r)
+    if group:
+        yield current, group
+
+
+def summarize_predictability(prefix):
+    mpath, ppath = prefix + "_monsters.csv", prefix + "_players.csv"
+    if not os.path.exists(mpath):
         print("No monsters file.")
         return
 
-    # Positions of every logged actor by (tic, netid): monsters and players.
-    pos = {}
-    for r in monsters:
-        pos[(int(r["tic"]), int(r["netid"]))] = (float(r["x"]), float(r["y"]))
-    for r in players or []:
-        pos[(int(r["tic"]), int(r["netid"]))] = (float(r["x"]), float(r["y"]))
+    # Player positions are small enough to keep: (tic, netid) -> (x, y)
+    ppos = {}
+    if os.path.exists(ppath):
+        for r in iter_csv(ppath):
+            ppos[(int(r["tic"]), int(r["netid"]))] = (float(r["x"]), float(r["y"]))
 
     prev_dir = {}
     hits = Counter()
     n = 0
-    per_type = defaultdict(lambda: Counter())
-    for r in monsters:  # rows are in tic order
-        tic, nid = int(r["tic"]), int(r["netid"])
-        md = int(r["movedir"])
-        if int(r["move_bits"]) & CM_MOVEDIR and nid in prev_dir:
-            n += 1
-            t = per_type[r["type"]]
-            t["n"] += 1
-            if md == prev_dir[nid]:
-                hits["same"] += 1
-                t["same"] += 1
-            tgt = pos.get((tic, int(r["target"])))
-            if tgt is not None:
-                hits["with_target"] += 1
-                guess = direct_route(tgt[0] - float(r["x"]), tgt[1] - float(r["y"]))
-                if guess == md:
-                    hits["direct"] += 1
-                    t["direct"] += 1
-        prev_dir[nid] = md
+    per_type = defaultdict(Counter)
+    rows_seen = 0
+    for tic, rows in iter_tics(mpath):
+        rows_seen += len(rows)
+        mpos = {int(r["netid"]): (float(r["x"]), float(r["y"])) for r in rows}
+        for r in rows:
+            nid, md = int(r["netid"]), int(r["movedir"])
+            if int(r["move_bits"]) & CM_MOVEDIR and nid in prev_dir:
+                n += 1
+                t = per_type[r["type"]]
+                t["n"] += 1
+                if md == prev_dir[nid]:
+                    hits["same"] += 1
+                    t["same"] += 1
+                tid = int(r["target"])
+                tgt = ppos.get((tic, tid)) or mpos.get(tid)
+                if tgt is not None:
+                    hits["with_target"] += 1
+                    t["with_target"] += 1
+                    if direct_route(tgt[0] - float(r["x"]), tgt[1] - float(r["y"])) == md:
+                        hits["direct"] += 1
+                        t["direct"] += 1
+            prev_dir[nid] = md
 
+    print(f"Monster rows read: {rows_seen}")
     print(f"Direction-change messages analysed: {n}")
     if n == 0:
         return
@@ -145,7 +170,8 @@ def summarize_predictability(monsters, players):
               f"  (of {hits['with_target']} with a known target position)")
     print("  by monster type (n, same%, direct%):")
     for typ, t in sorted(per_type.items(), key=lambda kv: -kv[1]["n"])[:10]:
-        print(f"    {typ:<18} {t['n']:6d} {100 * t['same'] / t['n']:6.1f} {100 * t['direct'] / t['n']:6.1f}")
+        direct = 100 * t["direct"] / t["with_target"] if t["with_target"] else float("nan")
+        print(f"    {typ:<18} {t['n']:8d} {100 * t['same'] / t['n']:6.1f} {direct:6.1f}")
 
 
 def main():
@@ -158,7 +184,7 @@ def main():
     print("== Traffic baseline ==")
     summarize_traffic(stats, commands)
     print("\n== Direction-change predictability (first look) ==")
-    summarize_predictability(read_csv(prefix + "_monsters.csv"), read_csv(prefix + "_players.csv"))
+    summarize_predictability(prefix)
 
 
 if __name__ == "__main__":

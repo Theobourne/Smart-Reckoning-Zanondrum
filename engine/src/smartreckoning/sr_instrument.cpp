@@ -4,11 +4,13 @@
 // See sr_instrument.h for an overview.
 //
 // Output files (one set per map, in sr_logdir):
-//   <stamp>_<map>_stats.csv     one row per second: packets, bytes, messages
+//   <stamp>_[<sr_logtag>_]<map>_stats.csv     one row per second: packets, bytes, messages
 //                               per traffic category, monster counts
 //   <stamp>_<map>_commands.csv  written at map end: totals per command type
 //                               and category
-//   <stamp>_<map>_monsters.csv  one row per awake monster per logged tic
+//   <stamp>_<map>_monsters.csv  one row per awake monster per logged tic; the
+//                               msgs/bytes/move_* columns cover the interval
+//                               since the previous logged tic
 //   <stamp>_<map>_players.csv   one row per in-game player per logged tic
 //
 // Byte counts are payload bytes written into client buffers before Huffman
@@ -49,6 +51,7 @@
 
 CVAR( Bool, sr_log, false, 0 )
 CVAR( String, sr_logdir, "sr_logs", 0 )
+CVAR( String, sr_logtag, "", 0 )
 CVAR( Bool, sr_log_monsters, true, 0 )
 CVAR( Bool, sr_log_players, true, 0 )
 CVAR( Int, sr_log_every, 1, 0 )
@@ -69,7 +72,7 @@ struct SRCounter
 	void add( unsigned long long b ) { msgs++; bytes += b; }
 };
 
-// Per-actor traffic during the current tic (cleared every tic).
+// Per-actor traffic since the last logged tic (see sr_log_every).
 struct SRActorTic
 {
 	SRCounter all;			// every command attributed to this actor
@@ -194,7 +197,11 @@ static void sr_OpenFiles( )
 	char stamp[32];
 	const time_t now = time( nullptr );
 	strftime( stamp, sizeof( stamp ), "%Y%m%d-%H%M%S", localtime( &now ));
-	g_FilePrefix = std::string( dir ) + "/" + stamp + "_" + level.mapname;
+	const char *tag = sr_logtag.GetGenericRep( CVAR_String ).String;
+	g_FilePrefix = std::string( dir ) + "/" + stamp + "_";
+	if ( tag[0] != '\0' )
+		g_FilePrefix += std::string( tag ) + "_";
+	g_FilePrefix += level.mapname;
 
 	std::string statsHeader = "tic,second,clients,monsters_alive,monsters_awake,packets,raw_bytes,wire_bytes";
 	for ( int c = 0; c < NUM_SRCATEGORIES; c++ )
@@ -450,7 +457,10 @@ void SR_Tick( )
 		sr_ResetSecond( );
 	}
 
-	g_TicActors.clear( );
+	// Per-actor message counts cover the interval since the last logged tic,
+	// so with sr_log_every N > 1 no message is lost from the trajectory file.
+	if ( logTrajectories )
+		g_TicActors.clear( );
 }
 
 //*****************************************************************************

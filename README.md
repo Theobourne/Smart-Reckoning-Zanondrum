@@ -27,6 +27,10 @@ bash ~/smart-reckoning/scripts/run_server.sh nuts   # NUTS.WAD
 
 The run script prints the command to join from the stock Windows Zandronum 3.2.1 client. The build is stamped with the official 3.2.1 revision (`engine/src/gitinfo.h`), so the stock client is accepted.
 
+## Unattended bot runs
+
+`scripts/bot_run.sh <map01|nuts> [seconds] [bots]` runs the server with bots and a headless spectator client, so measurements can be repeated without a human player. Build the client once with `scripts/build_headless_client.sh`.
+
 ## Measurement (Step 2)
 
 With `+sr_log 1` (on by default in `run_server.sh`) the server writes four CSV files per map to `sr_logdir`:

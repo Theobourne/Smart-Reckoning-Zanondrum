@@ -12,6 +12,7 @@
 // Console variables (set on the server command line, e.g. +sr_log 1):
 //   sr_log            0/1   master switch for all measurement and logging
 //   sr_logdir         path  output folder for CSV files (default "sr_logs")
+//   sr_logtag         text  optional label added to the file names (e.g. "nuts")
 //   sr_log_monsters   0/1   write the per-tic monster trajectory file
 //   sr_log_players    0/1   write the per-tic player file
 //   sr_log_every      N     write trajectories every N tics (default 1)

@@ -3061,6 +3061,8 @@ void SERVER_WriteCommands( void )
 				if ( ulPlayer == ulIdx )
 					continue;
 
+				// [SR] Attribute the update to the player it describes.
+				SRActorScope srActorScope( players[ulPlayer].mo );
 				SERVERCOMMANDS_MovePlayer( ulPlayer, ulIdx, SVCF_ONLYTHISCLIENT );
 			}
 		}
@@ -3085,6 +3087,8 @@ void SERVER_WriteCommands( void )
 				continue;
 		}
 
+		// [SR] Attribute the update to the player it describes.
+		SRActorScope srActorScope( players[ulIdx].mo );
 		SERVERCOMMANDS_MoveLocalPlayer( ulIdx );
 	}
 

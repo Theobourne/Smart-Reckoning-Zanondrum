@@ -25,7 +25,7 @@ shift || true
 EXTRA=()
 if [ "${ARG,,}" = "nuts" ]; then
     MAP="map01"
-    EXTRA=(-file "$SETUP/NUTS.WAD")
+    EXTRA=(-file "$SETUP/NUTS.WAD" +sr_log_every 5)	# ~10,000 monsters: keep logs small
     JOIN_FILE=" -file NUTS.WAD"
 else
     MAP="$ARG"
@@ -51,5 +51,6 @@ exec "$SERVER" -host -iwad "$SETUP/doom2.wad" "${EXTRA[@]}" \
     +sv_hostname "SmartReckoning test server" \
     +sr_log "${SR_LOG:-1}" \
     +sr_logdir "$DATA" \
+    +sr_logtag "${ARG,,}" \
     "$@" \
     +map "$MAP"

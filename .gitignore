@@ -1,0 +1,25 @@
+# Build output
+engine/build/
+build/
+
+# SQLite amalgamation is downloaded by CMake at configure time
+engine/sqlite/sqlite3.c
+engine/sqlite/sqlite3.h
+engine/sqlite/sqlite3ext.h
+engine/sqlite/sqlite-*.tar.gz
+
+# Game data is copyrighted / third-party: never commit WADs
+*.wad
+*.WAD
+*.pk3
+!engine/wadsrc*/**
+
+# Logs and datasets (large); keep the folder
+data/*
+!data/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/

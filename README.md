@@ -12,7 +12,7 @@ The aim is to reduce the network traffic a Zandronum server sends about monsters
 | `engine/src/smartreckoning/` | Thesis code inside the engine (instrumentation now, prediction later). Every hook into stock code is marked `[SR]`. |
 | `scripts/` | Build and run scripts (WSL / Ubuntu 24.04). |
 | `analysis/` | Python scripts that read the CSV logs. |
-| `docs/` | Notes and findings. |
+| `docs/` | [STATUS.md](docs/STATUS.md) (progress log), [findings.md](docs/findings.md) (results). |
 | `data/` | Local only, ignored by git. |
 
 Game data (`doom2.wad`, `NUTS.WAD`) is not in the repository. `doom2.wad` is commercial. NUTS is from the [idgames archive](https://www.doomworld.com/idgames/levels/doom2/Ports/m-o/nuts).

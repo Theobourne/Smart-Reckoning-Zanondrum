@@ -33,6 +33,7 @@
 #include "m_random.h"
 #include "doomdef.h"
 #include "p_local.h"
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include "p_lnspec.h"
 #include "p_effect.h"
 #include "p_terrain.h"
@@ -3956,6 +3957,9 @@ void AActor::Tick ()
 {
 	// [BB] Start to measure how much outbound net traffic this call of AActor::Tick() needs.
 	NETWORK_StartTrafficMeasurement ( );
+
+	// [SR] Attribute everything this actor's think causes to it (restored on every return path).
+	SRActorScope srActorScope( this );
 
 	// [RH] Data for Heretic/Hexen scrolling sectors
 	static const BYTE HexenScrollDirs[8] = { 64, 0, 192, 128, 96, 32, 224, 160 };

@@ -48,6 +48,7 @@
 //
 //-----------------------------------------------------------------------------
 
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include "chat.h"
 #include "cooperative.h"
 #include "deathmatch.h"
@@ -1655,7 +1656,11 @@ void SERVERCOMMANDS_MoveThing( AActor *actor, ULONG bits, ULONG ulPlayerExtra, S
 	command.SetVelZ( actor->velz );
 	command.SetPitch( actor->pitch );
 	command.SetMovedir( actor->movedir );
+	// [SR] Record the message and attribute its bytes to this actor.
+	SR_OnMoveThing( actor, bits, false, flags == 0 );
+	SR_SetPendingMoveActor( actor );
 	command.sendCommandToClients( ulPlayerExtra, flags );
+	SR_SetPendingMoveActor( nullptr );
 
 	// [BB] Only mark something as updated, if it the update was sent to all players.
 	if ( flags == 0 )
@@ -1697,7 +1702,11 @@ void SERVERCOMMANDS_MoveThingExact( AActor *actor, ULONG bits, ULONG ulPlayerExt
 	command.SetVelZ( actor->velz );
 	command.SetPitch( actor->pitch );
 	command.SetMovedir( actor->movedir );
+	// [SR] Record the message and attribute its bytes to this actor.
+	SR_OnMoveThing( actor, bits, true, flags == 0 );
+	SR_SetPendingMoveActor( actor );
 	command.sendCommandToClients( ulPlayerExtra, flags );
+	SR_SetPendingMoveActor( nullptr );
 
 	// [BB] Only mark something as updated, if it the update was sent to all players.
 	if ( flags == 0 )

@@ -47,6 +47,7 @@
 //-----------------------------------------------------------------------------
 
 #include "netcommand.h"
+#include "smartreckoning/sr_instrument.h"	// [SR]
 
 //*****************************************************************************
 //
@@ -328,6 +329,9 @@ void NetCommand::sendCommandToOneClient( ULONG i )
 		else
 			SERVER_PrintWarning ( "NetCommand %s created a packet to client %lu exceeding sv_maxpacketsize (%d >= %lu)!\n", getHeaderAsString(), i, estimateSize, SERVER_GetMaxPacketSize( ));
 	}
+
+	// [SR] Measure every command sent to a client.
+	SR_OnCommandWritten( getHeaderAsString( ), _buffer.CalcSize( ));
 
 	writeCommandToStream( getBytestreamForClient( i ));
 }

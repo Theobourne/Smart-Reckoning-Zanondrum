@@ -81,6 +81,7 @@
 #include "sv_main.h"
 #include "m_random.h"
 #include "network.h"
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include "sbar.h"
 #include "v_video.h"
 #include "version.h"
@@ -959,6 +960,10 @@ void NETWORK_LaunchPacket( NETBUFFER_s *pBuffer, NETADDRESS_s Address )
 	}
 
 	lNumBytes = sendto( g_NetworkSocket, (const char*)g_ucHuffmanBuffer, iNumBytesOut, 0, reinterpret_cast<sockaddr*>(&SocketAddress), sizeof( SocketAddress ));
+
+	// [SR] Count the packet (raw size before and wire size after Huffman encoding).
+	if ( lNumBytes != -1 )
+		SR_OnPacketSent( pBuffer->ulCurrentSize, iNumBytesOut );
 
 	// If sendto returns -1, there was an error.
 	if ( lNumBytes == -1 )

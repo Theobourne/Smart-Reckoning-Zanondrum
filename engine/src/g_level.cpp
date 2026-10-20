@@ -32,6 +32,7 @@
 **
 */
 
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include <assert.h>
 #include "templates.h"
 #include "d_main.h"
@@ -1131,6 +1132,9 @@ void G_DoLoadLevel (int position, bool autosave)
 
 	// [BB] Reset the net traffic measurements when a new map starts.
 	NETTRAFFIC_Reset();
+
+	// [SR] Start a new set of measurement logs for the new map.
+	SR_MapStarted( );
 
 	// [AK] Reset the end level delay if it's not already zero.
 	GAME_SetEndLevelDelay( 0, false );

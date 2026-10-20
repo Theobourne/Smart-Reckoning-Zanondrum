@@ -80,6 +80,7 @@
 #include "g_game.h"
 #include "p_local.h"
 #include "sv_main.h"
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include "sv_ban.h"
 #include "i_system.h"
 #include "c_console.h"
@@ -616,6 +617,9 @@ void SERVER_Destruct( void )
 {
 	ULONG	ulIdx;
 
+	// [SR] Flush and close the measurement logs.
+	SR_Shutdown( );
+
 	// Free the clients' buffers.
 	for ( ulIdx = 0; ulIdx < MAXPLAYERS; ulIdx++ )
 	{
@@ -760,6 +764,9 @@ void SERVER_Tick( void )
 		UNLAGGED_Tick( );
 
 		G_Ticker ();
+
+		// [SR] Per-tic measurement and trajectory logging.
+		SR_Tick( );
 
 		// However we need to spawn the unlagged debug actors here i.e. after having processed their
 		// movement commands which updated their last server gametic.

@@ -27,7 +27,7 @@ Open questions to settle with data:
 
 ## 2. First baseline measurements (20 Oct 2026, bot runs)
 
-**Runs:** `20261020-195410_map01` and `20261020-195555_map01` (NUTS; the file label was added later). **Setup:** `scripts/bot_run.sh` (instrumented server and 2 bots, with one headless spectator client receiving the traffic), co-op, skill 3, 90 s each, run in Claude's cloud workspace. These are single runs, so treat them as indicative until repeated.
+**Runs:** `20261020-195410_bots_map01_map01` and `20261020-195555_bots_nuts_map01` (copied to `Thesis Project/data/runs`; the NUTS monster file, 400 MB, was not kept). **Setup:** `scripts/bot_run.sh` (instrumented server and 2 bots, with one headless spectator client receiving the traffic), co-op, skill 3, 90 s each, run in Claude's cloud workspace. These are single runs, so treat them as indicative until repeated.
 
 | | MAP01 | NUTS |
 |---|---|---|

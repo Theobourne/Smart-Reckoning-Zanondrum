@@ -1,5 +1,6 @@
 # Build output
 engine/build/
+engine/build-*/
 build/
 
 # SQLite amalgamation is downloaded by CMake at configure time

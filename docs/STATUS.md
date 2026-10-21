@@ -34,7 +34,9 @@ No code, no data, no measurements, no trained model.
   - [x] Server instrumentation (`engine/src/smartreckoning/`, `+sr_log 1`): counts every message by cause (monster, missile, player, other actor, world), packets and bytes on the wire, and writes per-tic CSV logs of monsters and players
   - [x] Unattended bot runs (`scripts/bot_run.sh`): first MAP01 vs NUTS baseline, see [findings.md](findings.md). Logs are in `Thesis Project/data/runs/`.
   - [ ] Build the instrumented server in WSL from this folder (`scripts/build_server.sh`)
-  - [ ] Human-played baseline runs on MAP01 and NUTS, and repeat the bot runs several times for statistics
+  - [x] Repeated bot runs, 5 per map (`data/runs/batch1`, [findings.md](findings.md) section 3), 21 Oct 2026
+  - [ ] Human-played baseline runs on MAP01 and NUTS (to check that bots are a fair stand-in)
+  - [ ] Agree the method change with Dr. Fyleris: predict a monster's next direction instead of its next position
   - [ ] Optional: push to a private GitHub repo as a backup
 - [ ] Step 3: Collect monster trajectories, train the GRU, and compare it offline against linear dead reckoning (first real result)
 - [ ] Step 4: Export to ONNX, run it inside the engine, and check that server and client predict identically
@@ -52,18 +54,17 @@ The engine does **not** use dead reckoning with an error threshold for monsters.
 
 So most routine monster traffic is **direction-change messages**. The "direct route" choice in `P_NewChaseDir` is deterministic given the target's position; only the fallback directions use the random number generator. Possible reframing: client and server both predict the next direction (an 8-way classification, close to Duarte Jr. et al.), and the server only sends when the prediction is wrong, or when the position error exceeds the relevance-scaled threshold. Step 2 will measure how many messages this could save.
 
-## First baseline (bot runs, 20 Oct 2026, one client, 90 s each)
+## Baseline (bot runs, 5 per map, one client, 90 s each; 21 Oct 2026)
 
 | | MAP01 | NUTS |
 |---|---|---|
-| Traffic to the client | 1.9 KB/s | **75.5 KB/s** |
-| Share caused by monsters | 10% | **92%** |
-| Monster movement messages | 11 /s | 7,310 /s |
-| … of which direction changes | 84% | **97%** |
-| Direction changes where the monster did not move | 2.6% | **26%** |
-| "Direct route" rule guesses the new direction | 33% | 16% |
+| Traffic to the client | 1.87 ± 0.08 KB/s | **101 ± 23 KB/s** |
+| Share caused by monsters | 8.5 ± 2.5% | **92.9 ± 0.6%** |
+| Monster movement messages | 10 ± 6 /s | 9,017 ± 1,228 /s |
+| … of which direction changes | 75 ± 4% | **94 ± 2%** |
+| … for monsters that did not move | 0.3 ± 0.4% | **18 ± 4%** |
 
-So in crowded maps, monster direction-change messages are almost all the traffic. A quarter of them describe monsters that are stuck, which is a cheap saving and a good non-ML baseline. Simple rules predict the direction poorly, which leaves room for a learned model that knows about blocking.
+So in crowded maps, monster direction-change messages are almost all the traffic. About a fifth of them describe monsters that are stuck, which is a cheap saving and a good non-ML baseline. Simple rules predict the direction poorly (see findings.md section 2), which leaves room for a learned model that knows about blocking.
 
 ## Things to check early
 

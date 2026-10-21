@@ -49,3 +49,30 @@ Open questions to settle with data:
 3. The trivial predictors are weak, especially in crowds where the direct route is usually blocked and the random fallback in `P_NewChaseDir` decides. A learned model needs features about blocking (neighbouring monsters, walls), not only the target direction.
 
 **Caveats:** bots are not humans, the numbers are for one client (traffic scales with the number of clients), and the runs are not yet seeded for exact repetition.
+
+## 3. Repeated baseline (21 Oct 2026, batch1)
+
+**Setup:** 5 runs per map with `scripts/bot_run.sh <map> 90 2` (2 bots, 1 headless spectator client, co-op, skill 3), run in Claude's cloud workspace. "Did not move" is now counted by the server itself (`monster_stuck_dirchange_msgs`), so it no longer depends on `sr_log_every`. Logs are in `Thesis Project/data/runs/batch1/`; the NUTS monster files were not kept. Produced with:
+
+```bash
+python3 analysis/aggregate_runs.py "<Thesis Project>/data/runs/batch1" batch1 --csv batch1_per_run.csv
+```
+
+Mean ± standard deviation over 5 runs:
+
+| | MAP01 | NUTS |
+|---|---|---|
+| Traffic to the client (wire) | 1.87 ± 0.08 KB/s | **101 ± 23 KB/s** |
+| Packets per second | 45.6 ± 3.2 | 153 ± 23 |
+| Share of command bytes caused by monsters | 8.5 ± 2.5% | **92.9 ± 0.6%** |
+| Monster MoveThing messages per second | 10 ± 6 | **9,017 ± 1,228** |
+| … of which direction changes | 74.6 ± 3.7% | **94.3 ± 2.0%** |
+| Direction changes for monsters that did not move that tic | 0.3 ± 0.4% | **17.9 ± 4.2%** |
+| Awake monsters (mean) | 4.1 ± 1.5 | 1,655 ± 317 |
+| Direction changes per awake monster per second | 1.7 ± 0.4 | 5.2 ± 0.5 |
+
+**Reading:**
+
+- The single-run results in section 2 hold up. On a crowded map, monsters cause about 93% of the traffic with very little spread between runs, and about 94% of their movement messages are direction changes.
+- The share of direction changes for stuck monsters is about 18% (range over runs roughly 14–23%). The single run in section 2 (26%) was on the high side, so 18% is the figure to quote.
+- Total NUTS traffic varies a lot between runs (± 23%), because it depends on how many monsters the bots wake up. Per-monster rates are much more stable. When comparing methods later, compare against the same runs (paired), or normalise by awake monsters.

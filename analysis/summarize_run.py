@@ -91,6 +91,10 @@ def summarize_traffic(stats, commands):
     dc = mean("monster_dirchange_msgs")
     print(f"Monster MoveThing: {mv:.1f} msgs/s, of which direction changes {dc:.1f}/s"
           f" ({100 * dc / mv if mv else 0:.0f}%), {mean('monster_move_bytes') / 1024:.2f} KB/s")
+    if "monster_stuck_dirchange_msgs" in rows[0]:
+        st = mean("monster_stuck_dirchange_msgs")
+        print(f"  direction changes for monsters that did not move that tic: {st:.1f}/s"
+              f" ({100 * st / dc if dc else 0:.1f}% of direction changes, counted by the server)")
 
     if commands:
         mon = sorted((r for r in commands if r["category"] == "monster"),

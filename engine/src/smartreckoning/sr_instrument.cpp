@@ -40,6 +40,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -90,6 +91,7 @@ static SRCounter g_MapPackets;			// msgs = packets, bytes = raw bytes
 static unsigned long long g_MapWireBytes = 0;
 static unsigned long long g_MapMonsterMoveMsgs = 0;
 static unsigned long long g_MapMonsterDirChangeMsgs = 0;
+static unsigned long long g_MapMonsterStuckDirChangeMsgs = 0;
 static int g_MapStartTic = 0;
 
 // Totals for the current one-second window.
@@ -99,6 +101,11 @@ static unsigned long long g_SecWireBytes = 0;
 static unsigned long long g_SecMonsterMoveMsgs = 0;
 static unsigned long long g_SecMonsterDirChangeMsgs = 0;
 static unsigned long long g_SecMonsterMoveBytes = 0;
+static unsigned long long g_SecMonsterStuckDirChangeMsgs = 0;
+
+// Monsters that got a direction-change message this tic (cleared every tic).
+// Only looked up for actors that are still alive, never dereferenced.
+static std::unordered_set<const AActor *> g_TicDirChangeActors;
 
 // Per-actor accumulators for the current tic, keyed by the actor pointer.
 static std::unordered_map<const AActor *, SRActorTic> g_TicActors;
@@ -209,7 +216,7 @@ static void sr_OpenFiles( )
 		statsHeader += std::string( "," ) + g_CategoryNames[c] + "_msgs";
 		statsHeader += std::string( "," ) + g_CategoryNames[c] + "_bytes";
 	}
-	statsHeader += ",monster_move_msgs,monster_dirchange_msgs,monster_move_bytes";
+	statsHeader += ",monster_move_msgs,monster_dirchange_msgs,monster_move_bytes,monster_stuck_dirchange_msgs";
 	g_StatsFile = sr_OpenCsv( "stats", statsHeader.c_str( ));
 
 	if ( sr_log_monsters )
@@ -234,6 +241,7 @@ static void sr_ResetSecond( )
 	g_SecMonsterMoveMsgs = 0;
 	g_SecMonsterDirChangeMsgs = 0;
 	g_SecMonsterMoveBytes = 0;
+	g_SecMonsterStuckDirChangeMsgs = 0;
 }
 
 static void sr_ResetMap( )
@@ -247,7 +255,9 @@ static void sr_ResetMap( )
 	g_MapWireBytes = 0;
 	g_MapMonsterMoveMsgs = 0;
 	g_MapMonsterDirChangeMsgs = 0;
+	g_MapMonsterStuckDirChangeMsgs = 0;
 	g_MapStartTic = gametic;
+	g_TicDirChangeActors.clear( );
 	g_TicActors.clear( );
 	sr_ResetSecond( );
 }
@@ -315,6 +325,7 @@ void SR_OnMoveThing( const AActor *actor, unsigned int bits, bool exact, bool to
 		{
 			g_MapMonsterDirChangeMsgs++;
 			g_SecMonsterDirChangeMsgs++;
+			g_TicDirChangeActors.insert( actor );
 		}
 	}
 
@@ -361,6 +372,7 @@ void SR_Tick( )
 		if ( g_FilesOpen )
 			SR_Shutdown( );
 		g_TicActors.clear( );
+		g_TicDirChangeActors.clear( );
 		return;
 	}
 
@@ -384,6 +396,15 @@ void SR_Tick( )
 				continue;
 
 			alive++;
+
+			// A direction change for a monster that did not move at all this
+			// tic (PrevX/PrevY are set at the start of AActor::Tick).
+			if (( g_TicDirChangeActors.count( mo ) != 0 ) && ( mo->x == mo->PrevX ) && ( mo->y == mo->PrevY ))
+			{
+				g_MapMonsterStuckDirChangeMsgs++;
+				g_SecMonsterStuckDirChangeMsgs++;
+			}
+
 			if ( sr_IsAwake( mo ) == false )
 				continue;
 			awake++;
@@ -452,7 +473,7 @@ void SR_Tick( )
 			g_SecPackets.msgs, g_SecPackets.bytes, g_SecWireBytes );
 		for ( int c = 0; c < NUM_SRCATEGORIES; c++ )
 			fprintf( g_StatsFile, ",%llu,%llu", g_SecCategory[c].msgs, g_SecCategory[c].bytes );
-		fprintf( g_StatsFile, ",%llu,%llu,%llu\n", g_SecMonsterMoveMsgs, g_SecMonsterDirChangeMsgs, g_SecMonsterMoveBytes );
+		fprintf( g_StatsFile, ",%llu,%llu,%llu,%llu\n", g_SecMonsterMoveMsgs, g_SecMonsterDirChangeMsgs, g_SecMonsterMoveBytes, g_SecMonsterStuckDirChangeMsgs );
 		fflush( g_StatsFile );
 		sr_ResetSecond( );
 	}
@@ -461,6 +482,7 @@ void SR_Tick( )
 	// so with sr_log_every N > 1 no message is lost from the trajectory file.
 	if ( logTrajectories )
 		g_TicActors.clear( );
+	g_TicDirChangeActors.clear( );
 }
 
 //*****************************************************************************
@@ -486,6 +508,6 @@ CCMD( sr_stats )
 	for ( int c = 0; c < NUM_SRCATEGORIES; c++ )
 		Printf( "  %-10s %10llu msgs %12llu bytes\n", g_CategoryNames[c], g_MapCategory[c].msgs, g_MapCategory[c].bytes );
 
-	Printf( "  monster MoveThing msgs: %llu (of which direction changes: %llu)\n",
-		g_MapMonsterMoveMsgs, g_MapMonsterDirChangeMsgs );
+	Printf( "  monster MoveThing msgs: %llu (of which direction changes: %llu, for monsters that did not move: %llu)\n",
+		g_MapMonsterMoveMsgs, g_MapMonsterDirChangeMsgs, g_MapMonsterStuckDirChangeMsgs );
 }

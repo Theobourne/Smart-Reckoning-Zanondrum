@@ -74,5 +74,5 @@ Mean ± standard deviation over 5 runs:
 **Reading:**
 
 - The single-run results in section 2 hold up. On a crowded map, monsters cause about 93% of the traffic with very little spread between runs, and about 94% of their movement messages are direction changes.
-- The share of direction changes for stuck monsters is about 18% (range over runs roughly 14–23%). The single run in section 2 (26%) was on the high side, so 18% is the figure to quote.
+- The share of direction changes for stuck monsters is about 18% (range over runs 13–24%). The single run in section 2 (26%) was on the high side, so 18% is the figure to quote.
 - Total NUTS traffic varies a lot between runs (± 23%), because it depends on how many monsters the bots wake up. Per-monster rates are much more stable. When comparing methods later, compare against the same runs (paired), or normalise by awake monsters.

@@ -50,14 +50,13 @@ echo "==> $ARG for ${SECONDS_TO_RUN}s with $BOTS bots, logs in $DATA"
 {
     sleep 4
     for _ in $(seq "$BOTS"); do echo addbot; sleep 1; done
-    sleep "$SECONDS_TO_RUN"
-    echo sr_stats
-    sleep 1
+    # The server stops itself after sr_runseconds; "quit" is only a fallback.
+    sleep "$(( SECONDS_TO_RUN + 20 ))"
     echo quit
 } | "$SERVER" -host -port "$PORT" "${WADS[@]}" \
         +cooperative 1 +skill "${SR_SKILL:-3}" +sv_maxplayers 8 \
         +sv_updatemaster 0 +sv_hostname "SmartReckoning bot run" \
-        +sr_log 1 +sr_logdir "$DATA" +sr_logtag "bots_${ARG,,}" \
+        +sr_log 1 +sr_logdir "$DATA" +sr_logtag "bots_${ARG,,}" +sr_runseconds "$SECONDS_TO_RUN" \
         "${DEFAULTS[@]}" "$@" +map "$MAP" \
         > "$WORK/server.log" 2>&1 &
 SERVER_PID=$!
@@ -68,7 +67,16 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
         -connect "127.0.0.1:$PORT" +name Watcher +cl_startasspectator 1 \
         > "$WORK/client.log" 2>&1 || true
 
-wait "$SERVER_PID" || true
+# Wait for the server to stop by itself; terminate it if it hangs.
+for _ in $(seq 60); do
+    kill -0 "$SERVER_PID" 2>/dev/null || break
+    sleep 1
+done
+if kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "==> server did not quit, terminating it (the commands summary may be missing)"
+    kill -TERM "$SERVER_PID" 2>/dev/null || true
+fi
+wait "$SERVER_PID" 2>/dev/null || true
 sed -n '/SmartReckoning traffic/,/direction changes/p' "$WORK/server.log"
 grep -c "was .* by\|died" "$WORK/server.log" | sed 's/^/bot deaths: /' || true
 cp "$WORK/server.log" "$DATA/last_bot_run_server.log"

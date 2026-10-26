@@ -24,6 +24,7 @@
 //-----------------------------------------------------------------------------
 
 
+#include "smartreckoning/sr_instrument.h"	// [SR]
 #include <stdlib.h>
 
 #include "templates.h"
@@ -903,6 +904,9 @@ void P_DoNewChaseDir (AActor *actor, fixed_t deltax, fixed_t deltay)
 
 void P_NewChaseDir(AActor * actor)
 {
+	// [SR] Record this direction decision (features before, choice after).
+	SRDecisionScope srDecision( actor );
+
 	fixed_t deltax;
 	fixed_t deltay;
 

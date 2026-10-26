@@ -16,6 +16,9 @@
 //   sr_log_monsters   0/1   write the per-tic monster trajectory file
 //   sr_log_players    0/1   write the per-tic player file
 //   sr_log_every      N     write trajectories every N tics (default 1)
+//   sr_runseconds     N     after N seconds of map time: write logs and quit (0 = off)
+//   sr_log_decisions  0/1   write one row per monster direction decision
+//                           (P_NewChaseDir): what the monster knew, what it chose
 //
 // Console commands:
 //   sr_stats          print traffic totals since the map started
@@ -47,6 +50,27 @@ class SRActorScope
 public:
 	explicit SRActorScope( const AActor *actor );
 	~SRActorScope( );
+};
+
+// Records one monster direction decision. Put at the top of P_NewChaseDir:
+// the constructor captures what the monster "knows" before deciding (position,
+// old direction, target, which of the 8 directions are free, crowding, what
+// blocked its last move); the destructor adds the direction it chose and
+// writes the row. Purely observational: the free-direction test saves and
+// restores everything it touches and uses no random numbers.
+class SRDecisionScope
+{
+public:
+	explicit SRDecisionScope( AActor *actor );
+	~SRDecisionScope( );
+
+private:
+	AActor *_actor;
+	bool _active;
+	int _x, _y, _oldDir, _moveCount;
+	unsigned int _freeMask;
+	int _near64, _near128;
+	int _blockedLine, _blockedMobj, _blockedByMonster;
 };
 
 // Called by NetCommand for every command written into a client's buffer.

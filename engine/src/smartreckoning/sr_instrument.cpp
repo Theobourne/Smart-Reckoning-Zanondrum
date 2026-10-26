@@ -30,6 +30,8 @@
 #include "info.h"
 #include "m_fixed.h"
 #include "network.h"
+#include "p_local.h"
+#include "m_bbox.h"
 #include "r_state.h"
 #include "sv_main.h"
 
@@ -56,6 +58,8 @@ CVAR( String, sr_logtag, "", 0 )
 CVAR( Bool, sr_log_monsters, true, 0 )
 CVAR( Bool, sr_log_players, true, 0 )
 CVAR( Int, sr_log_every, 1, 0 )
+CVAR( Bool, sr_log_decisions, true, 0 )
+CVAR( Int, sr_runseconds, 0, 0 )
 
 //*****************************************************************************
 //	DATA
@@ -117,6 +121,7 @@ static const AActor *g_PendingMoveActor = nullptr;
 static FILE *g_StatsFile = nullptr;
 static FILE *g_MonstersFile = nullptr;
 static FILE *g_PlayersFile = nullptr;
+static FILE *g_DecisionsFile = nullptr;
 static std::string g_FilePrefix;
 static bool g_FilesOpen = false;
 
@@ -168,7 +173,7 @@ static void sr_MakeDir( const char *path )
 
 static void sr_CloseFiles( )
 {
-	for ( FILE **f : { &g_StatsFile, &g_MonstersFile, &g_PlayersFile } )
+	for ( FILE **f : { &g_StatsFile, &g_MonstersFile, &g_PlayersFile, &g_DecisionsFile } )
 	{
 		if ( *f != nullptr )
 		{
@@ -227,6 +232,12 @@ static void sr_OpenFiles( )
 	if ( sr_log_players )
 		g_PlayersFile = sr_OpenCsv( "players",
 			"tic,player,netid,x,y,z,velx,vely,velz,angle,pitch,health,buttons" );
+
+	if ( sr_log_decisions )
+		g_DecisionsFile = sr_OpenCsv( "decisions",
+			"tic,netid,type,x,y,z,speed,old_dir,new_dir,movecount,timer_expired,"
+			"blocked_line,blocked_mobj,blocked_by_monster,free_mask,free_count,near64,near128,"
+			"target,target_is_player,target_dx,target_dy,target_dist,chasegoal,frightened,moved" );
 
 	g_FilesOpen = true;
 	Printf( "SmartReckoning: logging to %s_*.csv\n", g_FilePrefix.c_str( ));
@@ -478,11 +489,118 @@ void SR_Tick( )
 		sr_ResetSecond( );
 	}
 
+	// Unattended runs: close the logs and quit after sr_runseconds of map time.
+	if (( sr_runseconds > 0 ) && ( tic >= sr_runseconds * TICRATE ))
+	{
+		Printf( "SmartReckoning: sr_runseconds (%d) reached, writing logs and quitting\n", *sr_runseconds );
+		C_DoCommand( "sr_stats" );
+		SR_Shutdown( );
+		sr_runseconds = 0;
+		sr_log = false;	// so no new log set is opened before quitting
+		AddCommandString( const_cast<char *>( "quit" ));
+		return;
+	}
+
 	// Per-actor message counts cover the interval since the last logged tic,
 	// so with sr_log_every N > 1 no message is lost from the trajectory file.
 	if ( logTrajectories )
 		g_TicActors.clear( );
 	g_TicDirChangeActors.clear( );
+}
+
+//*****************************************************************************
+//	DIRECTION DECISIONS
+
+// Same tables as p_enemy.cpp (Doom's 8 movement directions, east = 0, counter-clockwise).
+static const fixed_t g_SRxspeed[8] = { FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341, 0, 46341 };
+static const fixed_t g_SRyspeed[8] = { 0, 46341, FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341 };
+
+SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( false )
+{
+	if (( sr_Active( ) == false ) || ( sr_log_decisions == false ) || ( g_DecisionsFile == nullptr ) || ( actor == nullptr ))
+		return;
+	_active = true;
+
+	_x = actor->x;
+	_y = actor->y;
+	_oldDir = actor->movedir;
+	_moveCount = actor->movecount;
+
+	// What stopped the previous move (set by P_TryMove inside P_Move).
+	_blockedLine = ( actor->BlockingLine != nullptr );
+	_blockedMobj = ( actor->BlockingMobj != nullptr );
+	_blockedByMonster = _blockedMobj && ( actor->BlockingMobj->flags3 & MF3_ISMONSTER );
+
+	// Which of the 8 directions are free for one step at the monster's speed.
+	// P_CheckMove does not move the actor and uses no random numbers; it only
+	// overwrites BlockingMobj / BlockingLine / spechit, which are restored.
+	AActor *const savedMobj = actor->BlockingMobj;
+	line_t *const savedLine = actor->BlockingLine;
+	TArray<line_t *> savedSpechit = spechit;
+	_freeMask = 0;
+	const fixed_t speed = actor->Speed;
+	for ( int d = 0; d < 8; d++ )
+	{
+		const fixed_t tx = actor->x + FixedMul( speed, g_SRxspeed[d] );
+		const fixed_t ty = actor->y + FixedMul( speed, g_SRyspeed[d] );
+		if ( P_CheckMove( actor, tx, ty ))
+			_freeMask |= 1u << d;
+	}
+	actor->BlockingMobj = savedMobj;
+	actor->BlockingLine = savedLine;
+	spechit = savedSpechit;
+
+	// Crowding: other live monsters within 64 and 128 map units.
+	_near64 = _near128 = 0;
+	FBlockThingsIterator it( FBoundingBox( actor->x, actor->y, 128 * FRACUNIT ));
+	AActor *other;
+	while (( other = it.Next( )) != nullptr )
+	{
+		if (( other == actor ) || ( sr_IsLiveMonster( other ) == false ))
+			continue;
+		const double dx = FIXED2DBL( other->x - actor->x );
+		const double dy = FIXED2DBL( other->y - actor->y );
+		const double d2 = dx * dx + dy * dy;
+		if ( d2 <= 128.0 * 128.0 )
+		{
+			_near128++;
+			if ( d2 <= 64.0 * 64.0 )
+				_near64++;
+		}
+	}
+}
+
+SRDecisionScope::~SRDecisionScope( )
+{
+	if (( _active == false ) || ( g_DecisionsFile == nullptr ))
+		return;
+
+	AActor *a = _actor;
+	const AActor *t = a->target;
+	int targetId = -1, targetIsPlayer = 0;
+	double tdx = 0, tdy = 0, tdist = -1;
+	if ( t != nullptr )
+	{
+		targetId = t->NetID;
+		targetIsPlayer = ( t->player != nullptr );
+		tdx = FIXED2DBL( t->x - _x );
+		tdy = FIXED2DBL( t->y - _y );
+		tdist = sqrt( tdx * tdx + tdy * tdy );
+	}
+
+	unsigned int freeCount = 0;
+	for ( int d = 0; d < 8; d++ )
+		freeCount += ( _freeMask >> d ) & 1;
+
+	fprintf( g_DecisionsFile,
+		"%d,%u,%s,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%.4f,%.4f,%.2f,%d,%d,%d\n",
+		gametic - g_MapStartTic, a->NetID, a->GetClass( )->TypeName.GetChars( ),
+		FIXED2DBL( _x ), FIXED2DBL( _y ), FIXED2DBL( a->z ), FIXED2DBL( a->Speed ),
+		_oldDir, a->movedir, _moveCount, _moveCount < 0,
+		_blockedLine, _blockedMobj, _blockedByMonster, _freeMask, freeCount, _near64, _near128,
+		targetId, targetIsPlayer, tdx, tdy, tdist,
+		( a->flags5 & MF5_CHASEGOAL ) != 0, ( a->flags4 & MF4_FRIGHTENED ) != 0,
+		( a->x != _x ) || ( a->y != _y ));
 }
 
 //*****************************************************************************

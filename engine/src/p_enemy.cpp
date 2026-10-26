@@ -60,6 +60,17 @@ static FRandom pr_checkmissilerange ("CheckMissileRange");
 static FRandom pr_opendoor ("OpenDoor");
 static FRandom pr_trywalk ("TryWalk");
 static FRandom pr_newchasedir ("NewChaseDir");
+
+// [SR] Random numbers for monster movement decisions. With sr_shared_rng 1 a
+// monster's decisions draw from its own stream (SR_SharedRandom: monster ID,
+// decision counter, slot), which a client could compute too. Otherwise the
+// stock generators are used, unchanged.
+static int sr_DecisionRandom( FRandom &stock, AActor *actor, int slot )
+{
+	if ( SR_SharedRngActive( actor ))
+		return SR_SharedRandom( actor, slot );
+	return stock( );
+}
 static FRandom pr_lookformonsters ("LookForMonsters");
 static FRandom pr_lookforplayers ("LookForPlayers");
 static FRandom pr_scaredycat ("Anubis");
@@ -688,7 +699,7 @@ bool P_TryWalk (AActor *actor)
 	{
 		return false;
 	}
-	actor->movecount = pr_trywalk() & 15;
+	actor->movecount = sr_DecisionRandom( pr_trywalk, actor, SRSLOT_MOVECOUNT ) & 15;	// [SR]
 	return true;
 }
 
@@ -746,7 +757,7 @@ void P_DoNewChaseDir (AActor *actor, fixed_t deltax, fixed_t deltay)
 	// try other directions
 	if (!(actor->flags5 & MF5_AVOIDINGDROPOFF))
 	{
-		if ((pr_newchasedir() > 200 || abs(deltay) > abs(deltax)))
+		if ((sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_SWAP ) > 200 || abs(deltay) > abs(deltax)))	// [SR]
 		{
 			swapvalues (d[1], d[2]);
 		}
@@ -811,7 +822,7 @@ void P_DoNewChaseDir (AActor *actor, fixed_t deltax, fixed_t deltay)
 	}
 
 	// randomly determine direction of search
-	if (pr_newchasedir() & 1)	
+	if (sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_SWEEP ) & 1)		// [SR]
 	{
 		for (tdir = DI_EAST; tdir <= DI_SOUTHEAST; tdir++)
 		{
@@ -1095,7 +1106,7 @@ void P_RandomChaseDir (AActor *actor)
 			{
 				i = 0;
 			}
-			else for (i = pr_newchasedir() & (MAXPLAYERS-1); !playeringame[i]; i = (i+1) & (MAXPLAYERS-1))
+			else for (i = sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_PLAYER ) & (MAXPLAYERS-1); !playeringame[i]; i = (i+1) & (MAXPLAYERS-1))	// [SR]
 			{
 			}
 			player = players[i].mo;
@@ -1105,7 +1116,7 @@ void P_RandomChaseDir (AActor *actor)
 			// [BB] The else block above possibly selects a spectating player. In that case
 			// don't try to move towards the spectator. This is not exactly the same as
 			// skipping spectators in the above loop, but should work well enough.
-			if ((pr_newchasedir() & 1 || !P_CheckSight (actor, player))
+			if ((sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_SIGHT ) & 1 || !P_CheckSight (actor, player))	// [SR]
 				&& player->player && ( player->player->bSpectating == false ) )
 			{
 				deltax = player->x - actor->x;
@@ -1142,7 +1153,7 @@ void P_RandomChaseDir (AActor *actor)
 				}
 
 				// try other directions
-				if (pr_newchasedir() > 200 || abs(deltay) > abs(deltax))
+				if (sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_SWAP ) > 200 || abs(deltay) > abs(deltax))	// [SR]
 				{
 					swapvalues (d[1], d[2]);
 				}
@@ -1190,7 +1201,7 @@ void P_RandomChaseDir (AActor *actor)
 
 	// If the actor elects to continue in its current direction, let it do
 	// so unless the way is blocked. Then it must turn.
-	if (pr_newchasedir() < 150)
+	if (sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_KEEP ) < 150)	// [SR]
 	{
 		if (P_TryWalk (actor))
 		{
@@ -1202,11 +1213,11 @@ void P_RandomChaseDir (AActor *actor)
 		}
 	}
 
-	turndir = (pr_newchasedir() & 1) ? -1 : 1;
+	turndir = (sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_TURN ) & 1) ? -1 : 1;	// [SR]
 
 	if (olddir == DI_NODIR)
 	{
-		olddir = (dirtype_t)(pr_newchasedir() & 7);
+		olddir = (dirtype_t)(sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_DIR ) & 7);	// [SR]
 	}
 	for (tdir = (olddir + turndir) & 7; tdir != olddir; tdir = (tdir + turndir) & 7)
 	{
@@ -1227,7 +1238,7 @@ void P_RandomChaseDir (AActor *actor)
 		}
 	}
 /*
-	if (pr_newchasedir() & 1)
+	if (sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_SWEEP ) & 1)	// [SR]
 	{
 		for (tdir = olddir; tdir <= DI_SOUTHEAST; ++tdir)
 		{
@@ -1264,7 +1275,7 @@ void P_RandomChaseDir (AActor *actor)
 				SERVERCOMMANDS_MoveThing( actor, CM_X|CM_Y|CM_Z|CM_MOVEDIR );
 			}
 
-			actor->movecount = pr_newchasedir() & 15;
+			actor->movecount = sr_DecisionRandom( pr_newchasedir, actor, SRSLOT_RCD_MOVECOUNT ) & 15;	// [SR]
 			return;
 		}
 	}

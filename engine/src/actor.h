@@ -1187,6 +1187,9 @@ public:
 	// [BB] Last movedir that was sent to the client.
 	BYTE lastMovedir;
 
+	// [SR] Number of direction decisions so far (shared random numbers, sr_shared_rng).
+	unsigned int srDecisionCount;
+
 	// [BOF] Save more MapThing values for map resets.
 	TMap<PSymbolVariable *, int> savedUserVars;
 

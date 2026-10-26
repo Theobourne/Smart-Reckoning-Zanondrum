@@ -21,6 +21,12 @@
 //                           count which MoveThing messages a model-equipped client
 //                           would not need. Nothing that is sent changes.
 //   sr_model          path  model file for shadow mode (from analysis/export_mlp.py)
+//   sr_shared_rng     0/1   monster movement decisions draw their random numbers from
+//                           a per-monster stream (monster ID, decision counter, slot)
+//                           that a client could compute, instead of the global
+//                           generator. This changes the game (monsters stay
+//                           statistically the same); 0 = stock behaviour.
+//   sr_shared_seed    N     seed mixed into the shared stream (vary between runs)
 //   sr_log_decisions  0/1   write one row per monster direction decision
 //                           (P_NewChaseDir): what the monster knew, what it chose
 //
@@ -55,6 +61,26 @@ public:
 	explicit SRActorScope( const AActor *actor );
 	~SRActorScope( );
 };
+
+// Shared random numbers (sr_shared_rng). Each kind of draw in a decision has
+// its own slot, so the numbers a decision will use are known before it runs.
+enum SRRandomSlot
+{
+	SRSLOT_MOVECOUNT,		// P_TryWalk: steps until the next decision
+	SRSLOT_SWAP,			// P_DoNewChaseDir: swap the two axis directions (> 200)
+	SRSLOT_SWEEP,			// P_DoNewChaseDir: search order of the fallback sweep (& 1)
+	SRSLOT_RCD_PLAYER,		// P_RandomChaseDir (friendly monsters, no target, ...)
+	SRSLOT_RCD_SIGHT,
+	SRSLOT_RCD_SWAP,
+	SRSLOT_RCD_KEEP,
+	SRSLOT_RCD_TURN,
+	SRSLOT_RCD_DIR,
+	SRSLOT_RCD_SWEEP,
+	SRSLOT_RCD_MOVECOUNT,
+};
+
+bool	SR_SharedRngActive( const AActor *actor );
+int		SR_SharedRandom( const AActor *actor, int slot );	// 0..255, like FRandom()
 
 // Why P_NewChaseDir was called. Set by the call sites in p_enemy.cpp; it
 // decides whether a client could know *when* the decision happens.
@@ -96,6 +122,8 @@ private:
 	int _near64, _near128;
 	int _blockedLine, _blockedMobj, _blockedByMonster;
 	int _context;
+	int _shared;			// shared random numbers in use for this decision
+	int _diceSwap, _diceSweep;	// the decision's shared draws (-1 if not shared)
 
 	// Shadow mode
 	int _pred;				// model's direction, -1 if no model

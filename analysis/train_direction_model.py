@@ -64,25 +64,34 @@ def load(folder, filt):
         name = os.path.basename(path)
         if filt and filt not in name:
             continue
-        m = re.search(r"_([a-z0-9]+)_r(\d+)_map\d+_decisions\.csv$", name)
-        if not m:
+        m = re.search(r"_r(\d+)_map\d+_decisions\.csv$", name)
+        mp = re.search(r"_(map\d\d|nuts)_", name)
+        if not m or not mp:
             continue
         df = pd.read_csv(path, on_bad_lines="skip")
         # A run that was killed can end in a half-written line: drop incomplete rows.
         df = df.dropna()
         if df.empty:
             continue
+        df = df.dropna(subset=["new_dir"]) if "new_dir" in df else df
         for c in ("old_dir", "new_dir", "free_mask", "movecount"):
             df[c] = df[c].astype(np.int64)
-        df["map"], df["run"] = m.group(1), int(m.group(2))
+        df["map"], df["run"] = mp.group(1), int(m.group(1))
+        df["rng"] = "shared" if "_shared_" in name else "stock"
         frames.append(df)
     if not frames:
         sys.exit("No *_decisions.csv files found.")
     return pd.concat(frames, ignore_index=True)
 
 
-def features(df):
-    """Client-knowable features as a numeric matrix."""
+def features(df, dice=False):
+    """Client-knowable features as a numeric matrix.
+
+    With dice=True three more columns are added for runs with shared random
+    numbers (sr_shared_rng 1): whether they were in use, and the outcome of
+    the two random choices of P_DoNewChaseDir (axis swap: draw > 200; search
+    order: draw & 1). A client can compute these; for stock runs they are 0.
+    """
     X = pd.DataFrame(index=df.index)
     for d in range(9):
         X[f"old_{d}"] = (df["old_dir"] == d).astype(np.float32)
@@ -109,6 +118,14 @@ def features(df):
     X["speed"] = df["speed"].astype(np.float32)
     X["chasegoal"] = df["chasegoal"].astype(np.float32)
     X["frightened"] = df["frightened"].astype(np.float32)
+    if dice:
+        shared = df["shared"].fillna(0).to_numpy() if "shared" in df else np.zeros(len(df))
+        swap = df["dice_swap"].fillna(-1).to_numpy() if "dice_swap" in df else -np.ones(len(df))
+        sweep = df["dice_sweep"].fillna(-1).to_numpy() if "dice_sweep" in df else -np.ones(len(df))
+        on = shared == 1
+        X["shared"] = on.astype(np.float32)
+        X["dice_swap"] = (on & (swap > 200)).astype(np.float32)
+        X["dice_sweep"] = (on & (np.mod(sweep, 2) == 1)).astype(np.float32)
     return X.astype(np.float32)
 
 

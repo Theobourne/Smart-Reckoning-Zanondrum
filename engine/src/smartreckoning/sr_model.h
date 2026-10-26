@@ -25,6 +25,7 @@ public:
 	bool Loaded( ) const { return _loaded; }
 	int NumFeatures( ) const { return static_cast<int>( _mean.size( )); }
 	int NumParameters( ) const;
+	const std::vector<std::string> &FeatureNames( ) const { return _names; }
 
 	// x has NumFeatures() raw (unstandardised) values; returns the class
 	// label (a movement direction 0-8).

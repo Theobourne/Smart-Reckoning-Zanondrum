@@ -64,6 +64,8 @@ CVAR( Bool, sr_log_decisions, true, 0 )
 CVAR( Int, sr_runseconds, 0, 0 )
 CVAR( Bool, sr_shadow, false, 0 )
 CVAR( String, sr_model, "direction_mlp_v1.txt", 0 )
+CVAR( Bool, sr_shared_rng, false, 0 )
+CVAR( Int, sr_shared_seed, 0, 0 )
 
 //*****************************************************************************
 //	DATA
@@ -264,7 +266,7 @@ static void sr_OpenFiles( )
 			"tic,netid,type,x,y,z,speed,old_dir,new_dir,movecount,timer_expired,"
 			"blocked_line,blocked_mobj,blocked_by_monster,free_mask,free_count,near64,near128,"
 			"target,target_is_player,target_dx,target_dy,target_dist,chasegoal,frightened,moved,"
-			"context,pred,needed,move_msgs,move_bytes" );
+			"context,pred,needed,move_msgs,move_bytes,shared,dice_swap,dice_sweep,new_movecount" );
 
 	g_FilesOpen = true;
 	Printf( "SmartReckoning: logging to %s_*.csv\n", g_FilePrefix.c_str( ));
@@ -553,7 +555,21 @@ void SR_Tick( )
 static const fixed_t g_SRxspeed[8] = { FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341, 0, 46341 };
 static const fixed_t g_SRyspeed[8] = { 0, 46341, FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341 };
 
-static const int SR_NUM_FEATURES = 35;
+// Every feature the server can compute, by name. A model file lists the
+// features it uses (analysis/export_mlp.py); they are looked up here by name,
+// so models with different inputs can be loaded without code changes.
+static const char *const g_FeatureNames[] =
+{
+	"old_0", "old_1", "old_2", "old_3", "old_4", "old_5", "old_6", "old_7", "old_8",
+	"free_0", "free_1", "free_2", "free_3", "free_4", "free_5", "free_6", "free_7",
+	"has_target", "t_ux", "t_uy", "t_logdist", "t_ax", "t_ay", "t_ydom", "target_is_player",
+	"timer_expired", "blocked_line", "blocked_mobj", "blocked_by_monster", "free_count",
+	"near64", "near128", "speed", "chasegoal", "frightened",
+	// shared random numbers (sr_shared_rng); 0 when not in use
+	"shared", "dice_swap", "dice_sweep",
+};
+static const int SR_NUM_ALL_FEATURES = sizeof( g_FeatureNames ) / sizeof( g_FeatureNames[0] );
+static std::vector<int> g_ModelFeatureIndex;	// model input i = all-features[g_ModelFeatureIndex[i]]
 
 SRDecisionContextScope::SRDecisionContextScope( SRDecisionContext context ) : _previous( g_DecisionContext )
 {
@@ -565,6 +581,25 @@ SRDecisionContextScope::~SRDecisionContextScope( )
 	g_DecisionContext = _previous;
 }
 
+bool SR_SharedRngActive( const AActor *actor )
+{
+	return sr_shared_rng && ( actor != nullptr ) && ( NETWORK_GetState( ) == NETSTATE_SERVER )
+		&& ( actor->flags3 & MF3_ISMONSTER ) && ( actor->player == nullptr );
+}
+
+// splitmix64 finaliser over (seed, monster ID, decision counter, slot).
+int SR_SharedRandom( const AActor *actor, int slot )
+{
+	unsigned long long x = static_cast<unsigned long long>( static_cast<unsigned int>( *sr_shared_seed )) * 0xD6E8FEB86659FD93ULL;
+	x ^= static_cast<unsigned long long>( actor->NetID ) * 0x9E3779B97F4A7C15ULL;
+	x ^= static_cast<unsigned long long>( actor->srDecisionCount ) * 0xBF58476D1CE4E5B9ULL;
+	x ^= static_cast<unsigned long long>( slot + 1 ) * 0x94D049BB133111EBULL;
+	x ^= x >> 30; x *= 0xBF58476D1CE4E5B9ULL;
+	x ^= x >> 27; x *= 0x94D049BB133111EBULL;
+	x ^= x >> 31;
+	return static_cast<int>(( x >> 24 ) & 255 );
+}
+
 static bool sr_ShadowReady( )
 {
 	if ( sr_shadow == false )
@@ -574,24 +609,39 @@ static bool sr_ShadowReady( )
 		g_ModelTried = true;
 		std::string err;
 		const char *path = sr_model.GetGenericRep( CVAR_String ).String;
+		g_ModelFeatureIndex.clear( );
 		if ( g_Model.Load( path, err ) == false )
 			Printf( "SmartReckoning: shadow mode off, %s\n", err.c_str( ));
-		else if ( g_Model.NumFeatures( ) != SR_NUM_FEATURES )
-		{
-			Printf( "SmartReckoning: shadow mode off, model has %d features, expected %d\n", g_Model.NumFeatures( ), SR_NUM_FEATURES );
-			g_Model = SRMlp( );
-		}
 		else
-			Printf( "SmartReckoning: shadow mode on, model %s (%d parameters)\n", path, g_Model.NumParameters( ));
+		{
+			for ( const std::string &name : g_Model.FeatureNames( ))
+			{
+				int found = -1;
+				for ( int k = 0; k < SR_NUM_ALL_FEATURES; k++ )
+					if ( name == g_FeatureNames[k] )
+						found = k;
+				if ( found < 0 )
+				{
+					Printf( "SmartReckoning: shadow mode off, model needs unknown feature '%s'\n", name.c_str( ));
+					g_Model = SRMlp( );
+					g_ModelFeatureIndex.clear( );
+					break;
+				}
+				g_ModelFeatureIndex.push_back( found );
+			}
+			if ( g_Model.Loaded( ))
+				Printf( "SmartReckoning: shadow mode on, model %s (%d parameters, %d features)\n",
+					path, g_Model.NumParameters( ), g_Model.NumFeatures( ));
+		}
 	}
 	return g_Model.Loaded( );
 }
 
-// The 35 model inputs, in the order of FEATURE_NAMES in analysis/export_mlp.py
-// (and of features() in analysis/train_direction_model.py).
-static void sr_DirectionFeatures( float *f, int oldDir, unsigned int freeMask, bool hasTarget, double dx, double dy,
+// All features, in the order of g_FeatureNames.
+static void sr_AllFeatures( float *f, int oldDir, unsigned int freeMask, bool hasTarget, double dx, double dy,
 	bool targetIsPlayer, bool timer, int blockedLine, int blockedMobj, int blockedByMonster,
-	int near64, int near128, double speed, bool chaseGoal, bool frightened )
+	int near64, int near128, double speed, bool chaseGoal, bool frightened,
+	int shared, int diceSwap, int diceSweep )
 {
 	int k = 0;
 	for ( int d = 0; d < 9; d++ )
@@ -624,11 +674,24 @@ static void sr_DirectionFeatures( float *f, int oldDir, unsigned int freeMask, b
 	f[k++] = static_cast<float>( speed );
 	f[k++] = chaseGoal;
 	f[k++] = frightened;
+	f[k++] = shared;
+	f[k++] = shared ? ( diceSwap > 200 ) : 0;
+	f[k++] = shared ? ( diceSweep & 1 ) : 0;
 }
 
 SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( false ), _pred( -1 ),
-	_moveMsgs( 0 ), _moveBytes( 0 ), _previous( nullptr )
+	_shared( 0 ), _diceSwap( -1 ), _diceSweep( -1 ), _moveMsgs( 0 ), _moveBytes( 0 ), _previous( nullptr )
 {
+	// Shared random numbers: every decision advances the monster's own stream,
+	// whether or not anything is logged.
+	if ( SR_SharedRngActive( actor ))
+	{
+		actor->srDecisionCount++;
+		_shared = 1;
+		_diceSwap = SR_SharedRandom( actor, SRSLOT_SWAP );
+		_diceSweep = SR_SharedRandom( actor, SRSLOT_SWEEP );
+	}
+
 	if (( sr_Active( ) == false ) || ( actor == nullptr ))
 		return;
 	const bool shadow = sr_ShadowReady( );
@@ -693,12 +756,16 @@ SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( fa
 	if ( shadow )
 	{
 		const AActor *t = actor->target;
-		float f[SR_NUM_FEATURES];
-		sr_DirectionFeatures( f, _oldDir, _freeMask, t != nullptr,
+		float all[SR_NUM_ALL_FEATURES];
+		sr_AllFeatures( all, _oldDir, _freeMask, t != nullptr,
 			t ? FIXED2DBL( t->x - actor->x ) : 0.0, t ? FIXED2DBL( t->y - actor->y ) : 0.0,
 			t && t->player, _moveCount < 0, _blockedLine, _blockedMobj, _blockedByMonster,
 			_near64, _near128, FIXED2DBL( actor->Speed ),
-			( actor->flags5 & MF5_CHASEGOAL ) != 0, ( actor->flags4 & MF4_FRIGHTENED ) != 0 );
+			( actor->flags5 & MF5_CHASEGOAL ) != 0, ( actor->flags4 & MF4_FRIGHTENED ) != 0,
+			_shared, _diceSwap, _diceSweep );
+		float f[SR_NUM_ALL_FEATURES];
+		for ( size_t i = 0; i < g_ModelFeatureIndex.size( ); i++ )
+			f[i] = all[g_ModelFeatureIndex[i]];
 		const auto t0 = std::chrono::steady_clock::now( );
 		_pred = g_Model.Predict( f );
 		const auto t1 = std::chrono::steady_clock::now( );
@@ -727,8 +794,11 @@ SRDecisionScope::~SRDecisionScope( )
 	//   wrong.
 	// - Anything else (step counter ran out, just attacked, ...): the client
 	//   cannot know the moment and keeps its old direction. Needed only if the
-	//   direction actually changes.
-	const bool clientTimed = ( _context == SRCTX_CHASE ) && ( timer == false );
+	//   direction actually changes. With shared random numbers, a run-out step
+	//   counter counts as seen coming (the client can compute the counter).
+	// With shared random numbers the client also knows the step counter, so it
+	// sees the "step counter ran out" decisions coming as well.
+	const bool clientTimed = ( _context == SRCTX_CHASE ) && (( timer == false ) || _shared );
 	int needed = -1;
 	if ( _pred >= 0 )
 	{
@@ -767,14 +837,15 @@ SRDecisionScope::~SRDecisionScope( )
 		freeCount += ( _freeMask >> d ) & 1;
 
 	fprintf( g_DecisionsFile,
-		"%d,%u,%s,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%.4f,%.4f,%.2f,%d,%d,%d,%s,%d,%d,%u,%u\n",
+		"%d,%u,%s,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%.4f,%.4f,%.2f,%d,%d,%d,%s,%d,%d,%u,%u,%d,%d,%d,%d\n",
 		gametic - g_MapStartTic, a->NetID, a->GetClass( )->TypeName.GetChars( ),
 		FIXED2DBL( _x ), FIXED2DBL( _y ), FIXED2DBL( a->z ), FIXED2DBL( a->Speed ),
 		_oldDir, newDir, _moveCount, timer,
 		_blockedLine, _blockedMobj, _blockedByMonster, _freeMask, freeCount, _near64, _near128,
 		targetId, targetIsPlayer, tdx, tdy, tdist,
 		( a->flags5 & MF5_CHASEGOAL ) != 0, ( a->flags4 & MF4_FRIGHTENED ) != 0, moved,
-		g_ContextNames[_context], _pred, needed, _moveMsgs, _moveBytes );
+		g_ContextNames[_context], _pred, needed, _moveMsgs, _moveBytes,
+		_shared, _diceSwap, _diceSweep, a->movecount );
 }
 
 //*****************************************************************************

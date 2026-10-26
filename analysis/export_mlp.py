@@ -2,7 +2,7 @@
 """Train the direction MLP on logged decisions and export it for the server.
 
 Usage:
-    python3 analysis/export_mlp.py <runs-folder> <out-model.txt> [tag-filter] [--max N]
+    python3 analysis/export_mlp.py <runs-folder> <out-model.txt> [tag-filter] [--max N] [--dice]
 
 Trains the same model as `train_direction_model.py` ("mlp": 2 hidden layers,
 64 and 32 ReLU units, 9 output classes) on all decisions found, and writes a
@@ -43,11 +43,13 @@ FEATURE_NAMES = (
      "timer_expired", "blocked_line", "blocked_mobj", "blocked_by_monster", "free_count",
      "near64", "near128", "speed", "chasegoal", "frightened"]
 )
+DICE_NAMES = ["shared", "dice_swap", "dice_sweep"]  # with --dice (shared random numbers)
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     max_n = 400_000
+    dice = "--dice" in sys.argv
     if "--max" in sys.argv:
         max_n = int(sys.argv[sys.argv.index("--max") + 1])
         args = [a for a in args if a != str(max_n)]
@@ -57,8 +59,9 @@ def main():
     filt = args[2] if len(args) > 2 else ""
 
     df = tdm.load(folder, filt)
-    X = tdm.features(df)
-    assert list(X.columns) == FEATURE_NAMES, "feature order changed: update FEATURE_NAMES and the C++ side"
+    X = tdm.features(df, dice=dice)
+    names = FEATURE_NAMES + (DICE_NAMES if dice else [])
+    assert list(X.columns) == names, "feature order changed: update FEATURE_NAMES and the C++ side"
     y = df["new_dir"].to_numpy()
     idx = tdm.subsample(np.arange(len(df)), max_n)
     print(f"Training on {len(idx):,} of {len(df):,} decisions")
@@ -73,7 +76,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         f.write("SRMLP 1\n")
-        f.write(f"features {len(FEATURE_NAMES)} " + " ".join(FEATURE_NAMES) + "\n")
+        f.write(f"features {len(names)} " + " ".join(names) + "\n")
         f.write("mean " + " ".join(f"{v:.9g}" for v in scaler.mean_) + "\n")
         f.write("scale " + " ".join(f"{v:.9g}" for v in scaler.scale_) + "\n")
         n = len(model.coefs_)

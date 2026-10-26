@@ -76,3 +76,49 @@ Mean ± standard deviation over 5 runs:
 - The single-run results in section 2 hold up. On a crowded map, monsters cause about 93% of the traffic with very little spread between runs, and about 94% of their movement messages are direction changes.
 - The share of direction changes for stuck monsters is about 18% (range over runs 13–24%). The single run in section 2 (26%) was on the high side, so 18% is the figure to quote.
 - Total NUTS traffic varies a lot between runs (± 23%), because it depends on how many monsters the bots wake up. Per-monster rates are much more stable. When comparing methods later, compare against the same runs (paired), or normalise by awake monsters.
+
+## 4. First direction-prediction experiment (26 Oct 2026, dataset1)
+
+**Data:** `scripts/bot_run.sh <map> 120 3` with the decision log on (`*_decisions.csv`, one row per `P_NewChaseDir` call), Doom II MAP01–MAP06 and NUTS, 2 runs each: about 2.5 million decisions, 99% from NUTS. Run with `analysis/train_direction_model.py`; results in `Thesis Project/data/runs/dataset1/train_full.json`.
+
+**Question:** when a monster picks a new direction (each pick costs one MoveThing message today), how often can a predictor that uses only client-knowable information guess the choice? Every correct guess is a message that would not need sending, if the client knew when the decision happens.
+
+**Predictors:** keep the same direction; head straight for the target; Doom's own `P_NewChaseDir` rule given the free directions, with its two random choices set to their likely outcome ("doomrule"); an MLP neural network (64-32); gradient-boosted trees; and a hybrid MLP that also gets the rule's guess.
+
+Train on run 1, test on run 2 (share of direction decisions predicted exactly):
+
+| Map | same | direct | doomrule | MLP | GBT | hybrid | test decisions |
+|---|---|---|---|---|---|---|---|
+| MAP01 | 20.7% | 42.7% | 74.4% | 67.8% | 72.8% | 73.4% | 864 |
+| MAP02 | 14.3% | 37.8% | 82.2% | 72.4% | 79.1% | 80.9% | 460 |
+| MAP03 | 23.6% | 36.6% | 75.0% | 70.3% | 74.3% | 74.1% | 1,244 |
+| MAP04 | 24.8% | 30.5% | 89.2% | 83.7% | 88.7% | 88.9% | 1,090 |
+| MAP05 | 25.5% | 44.2% | 84.0% | 80.6% | 82.9% | 83.7% | 1,540 |
+| MAP06 | 13.1% | 26.7% | 76.1% | 69.9% | 75.3% | 76.0% | 2,272 |
+| NUTS | 16.2% | 16.5% | **93.9%** | **93.7%** | 90.1% | 93.9% | 1,285,703 |
+
+Leaving one map out (training on the others) gives similar numbers for MAP01–06. For NUTS it drops the MLP to 83.5%, because the other maps supply only ~10,000 training decisions. The rule stays at 93.7%.
+
+Rule accuracy by why the monster turned:
+
+| Reason | NUTS: share / rule correct | MAP01–06: share / rule correct |
+|---|---|---|
+| Blocked while walking | 65% / 91% | 66% / 76% |
+| Boxed in on all 8 sides | 18% / 100% | 0.3% / 97% |
+| Step timer ran out | 17% / 97% | 34% / 91% |
+
+**Reading:**
+
+1. Monster direction decisions are mostly a deterministic function of information the client could have: 94% on NUTS, 74–89% on normal maps. The remaining errors are Doom's random choices (a 22% chance to swap axes, a coin flip for the search order) and movement details the free-direction test does not model (doors, drop-offs, other moving monsters).
+2. A small neural network learns this rule from data alone, without access to the engine code: 93.7% vs 93.9% on NUTS when it has enough training data. With little data (normal maps) it stays 4–10 points below the rule.
+3. On this data the network adds nothing over the hand-copied rule; the hybrid only matches it. The value of the learned model is therefore not higher accuracy on stock Doom monsters, but that it needs no hand-written rule. Mods with custom monsters (DECORATE/ZScript AI) have rules nobody has written down, and the brief recommends many different maps.
+4. The 18% "boxed in" decisions on NUTS are the stuck monsters from section 3, and they are 100% predictable.
+5. Since the leftover is mostly random, the brief's "send only the residual" idea fits: instead of a full MoveThing (position plus direction), the server could send only the outcome of the random choices, a few bits, when the prediction would be wrong.
+
+**Rough upper bound for NUTS, offline:** direction changes are about 94% of monster MoveThing messages, MoveThing is about 85% of monster bytes, and monsters are about 93% of all traffic. Suppressing 94% of direction changes would save very roughly 70% of the server's traffic on NUTS. This is an optimistic ceiling: it assumes the client computes the same free directions and knows when each decision happens.
+
+**Open problems this exposes:**
+
+- *Timing:* the client sees blocked decisions itself (it runs the same walking code), but cannot know when the random step counter runs out (17% of NUTS decisions, 34% on normal maps). The server could send the counter, one byte, with the last correction.
+- *Divergence:* the free-direction test here uses the server's exact world. On a client, every wrong guess moves a monster to a slightly wrong place, which can change other monsters' free directions. This compounding has to be measured in a live, closed-loop test, which is where the player-relevance tolerance comes in.
+- *Bots:* all decisions come from bot-played runs.

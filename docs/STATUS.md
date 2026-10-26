@@ -4,7 +4,7 @@
 
 **Working name:** Smart Reckoning
 **Author:** Teoman Dogan · **Supervisor:** Dr. Tautvydas Fyleris
-**Kaunas University of Technology, Faculty of Informatics** · Updated 21 Oct 2026
+**Kaunas University of Technology, Faculty of Informatics** · Updated 26 Oct 2026
 
 ## The idea in one paragraph
 
@@ -38,7 +38,13 @@ No code, no data, no measurements, no trained model.
   - [ ] Human-played baseline runs on MAP01 and NUTS (to check that bots are a fair stand-in)
   - [ ] Agree the method change with Dr. Fyleris: predict a monster's next direction instead of its next position
   - [ ] Optional: push to a private GitHub repo as a backup
-- [ ] Step 3: Collect monster trajectories, train the GRU, and compare it offline against linear dead reckoning (first real result)
+- [ ] **Step 3: Offline direction model.** In progress.
+  - [x] Decision log in the server (`*_decisions.csv`: what each monster knew when it turned, and what it chose), 26 Oct 2026
+  - [x] Dataset 1: MAP01–06 and NUTS, 2 bot runs each, ~2.5 M decisions
+  - [x] First experiment (findings.md section 4): Doom's own rule predicts 94% of NUTS decisions, and a small neural network learns it from data alone (93.7%)
+  - [ ] Closed-loop simulation: replay a run with the predictor on the client side and measure how wrong guesses compound
+  - [ ] Learned player-relevance model (chance a monster affects the player soon), to set the tolerance
+  - [ ] More maps (Cacowards) and custom-monster mods, where no hand-written rule exists
 - [ ] Step 4: Export to ONNX, run it inside the engine, and check that server and client predict identically
 - [ ] Step 5: Add the relevance factor and adaptive threshold, then run live A/B tests
 

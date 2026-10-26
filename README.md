@@ -12,7 +12,7 @@ The aim is to reduce the network traffic a Zandronum server sends about monsters
 | `engine/src/smartreckoning/` | Thesis code inside the engine (instrumentation now, prediction later). Every hook into stock code is marked `[SR]`. |
 | `scripts/` | Build and run scripts (WSL / Ubuntu 24.04). |
 | `analysis/` | Python scripts that read the CSV logs. |
-| `docs/` | [STATUS.md](docs/STATUS.md) (progress log), [findings.md](docs/findings.md) (results). |
+| `docs/` | [STATUS.md](docs/STATUS.md) (progress log), [findings.md](docs/findings.md) (results), [DECISIONS.md](docs/DECISIONS.md) (decisions and plan), [BRIEF.md](docs/BRIEF.md) (official brief). |
 | `data/` | Local only, ignored by git. |
 
 Game data (`doom2.wad`, `NUTS.WAD`) is not in the repository. `doom2.wad` is commercial. NUTS is from the [idgames archive](https://www.doomworld.com/idgames/levels/doom2/Ports/m-o/nuts).
@@ -55,6 +55,9 @@ Summarise a run:
 python3 analysis/summarize_run.py "/mnt/c/KaunasTechnicalUniversity/Thesis Project/data/runs"
 ```
 
-## Key finding so far
+## Key findings so far
 
-Zandronum does not use threshold-based dead reckoning for monsters. The client walks each monster along its current `movedir`, and the server sends `MoveThing(x, y, z, movedir)` every time `P_NewChaseDir` picks a new direction. See [docs/findings.md](docs/findings.md).
+- Zandronum does not use threshold-based dead reckoning for monsters. The client walks each monster along its current `movedir`, and the server sends `MoveThing(x, y, z, movedir)` every time `P_NewChaseDir` picks a new direction.
+- A small MLP predicts these direction choices from client-knowable information. Running live in the server (shadow mode, `+sr_shadow 1`), it would make about 54% of all traffic unnecessary on the crowded NUTS map, and about 74% with shared random numbers (`+sr_shared_rng 1`). On classic maps the saving is 2–3%, because monsters cause little of the traffic there.
+
+Details in [docs/findings.md](docs/findings.md).

@@ -2611,6 +2611,7 @@ void A_DoChase (AActor *actor, bool fastchase, FState *meleestate, FState *missi
 			// [BC] Don't decide a new chase dir in client mode.
 			( NETWORK_InClientMode() == false ))
 		{
+			SRDecisionContextScope srContext( SRCTX_ATTACKED );	// [SR]
 			P_NewChaseDir (actor);
 		}
 		actor->flags &= ~MF_INCHASE;
@@ -2833,6 +2834,7 @@ void A_DoChase (AActor *actor, bool fastchase, FState *meleestate, FState *missi
 		// chase towards player
 		else if (--actor->movecount < 0 || !P_Move (actor))
 		{
+			SRDecisionContextScope srContext( SRCTX_CHASE );	// [SR]
 			P_NewChaseDir (actor);
 		}
 		
@@ -2856,6 +2858,7 @@ void A_DoChase (AActor *actor, bool fastchase, FState *meleestate, FState *missi
 						actor->PrevY = oldY;
 					}
 				}
+				SRDecisionContextScope srContext( SRCTX_FLOORPIC );	// [SR]
 				P_NewChaseDir (actor);
 			}
 		}

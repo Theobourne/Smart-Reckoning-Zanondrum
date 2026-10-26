@@ -1150,6 +1150,7 @@ add_executable( zdoom WIN32
 	network/netcommand.cpp #ZA
 	network/nettraffic.cpp #ST
 	smartreckoning/sr_instrument.cpp # [SR]
+	smartreckoning/sr_model.cpp # [SR]
 	network/packetarchive.cpp #ZA
 	network/servercommands.cpp #ZA
 	network/srp.cpp #ZA

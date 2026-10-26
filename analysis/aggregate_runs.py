@@ -41,7 +41,27 @@ METRICS = [
     ("awake", "Awake monsters (mean)", lambda m: m["monsters_awake"]),
     ("dirchange_per_awake", "Direction changes per awake monster per second",
      lambda m: m["monster_dirchange_msgs"] / m["monsters_awake"] if m["monsters_awake"] else 0),
+    # Shadow mode (sr_shadow 1); None when the run had no shadow columns
+    ("shadow_client_timed", "Shadow: decisions the client sees coming (%)",
+     lambda m: _pct(m, "shadow_client_timed", "shadow_decisions")),
+    ("shadow_needed", "Shadow: decisions still needing a message (%)",
+     lambda m: _pct(m, "shadow_needed", "shadow_decisions")),
+    ("shadow_saved_moves", "Shadow: decision MoveThing bytes saved (%)",
+     lambda m: _pct(m, "shadow_saved_bytes", "shadow_decision_move_bytes")),
+    ("shadow_saved_monster", "Shadow: monster command bytes saved (%)",
+     lambda m: _pct(m, "shadow_saved_bytes", "monster_bytes")),
+    ("shadow_saved_all", "Shadow: all command bytes saved (%)",
+     lambda m: 100 * m["shadow_saved_bytes"] / sum(m[c + "_bytes"] for c in CATS)
+     if "shadow_saved_bytes" in m and sum(m[c + "_bytes"] for c in CATS) else None),
+    ("shadow_infer_ms_per_s", "Shadow: model CPU time (ms per second)",
+     lambda m: m["shadow_infer_us"] / 1000 if "shadow_infer_us" in m else None),
 ]
+
+
+def _pct(m, num, den):
+    if num not in m or den not in m or not m[den]:
+        return None
+    return 100 * m[num] / m[den]
 
 
 def run_metrics(path):

@@ -20,6 +20,7 @@
 //-----------------------------------------------------------------------------
 
 #include "sr_instrument.h"
+#include "sr_model.h"
 
 #include "actor.h"
 #include "c_cvars.h"
@@ -35,6 +36,7 @@
 #include "r_state.h"
 #include "sv_main.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -60,6 +62,8 @@ CVAR( Bool, sr_log_players, true, 0 )
 CVAR( Int, sr_log_every, 1, 0 )
 CVAR( Bool, sr_log_decisions, true, 0 )
 CVAR( Int, sr_runseconds, 0, 0 )
+CVAR( Bool, sr_shadow, false, 0 )
+CVAR( String, sr_model, "direction_mlp_v1.txt", 0 )
 
 //*****************************************************************************
 //	DATA
@@ -116,6 +120,27 @@ static std::unordered_map<const AActor *, SRActorTic> g_TicActors;
 
 // The MoveThing message the next written command belongs to (see SR_OnMoveThing).
 static const AActor *g_PendingMoveActor = nullptr;
+
+// Shadow mode: why the current P_NewChaseDir was called, the decision being
+// recorded, the model, and the counters (per second and per map).
+static int g_DecisionContext = SRCTX_OTHER;
+static SRDecisionScope *g_ActiveDecision = nullptr;
+static SRMlp g_Model;
+static bool g_ModelTried = false;
+static const char *const g_ContextNames[NUM_SRCONTEXTS] = { "other", "chase", "attacked", "floorpic" };
+
+struct SRShadowCounters
+{
+	unsigned long long decisions = 0;	// decisions made by monsters
+	unsigned long long clientTimed = 0;	// ... whose moment a client can see (blocked step)
+	unsigned long long needed = 0;		// ... that a model-equipped client would still need a message for
+	unsigned long long savedMsgs = 0;	// MoveThing messages that would not be needed
+	unsigned long long savedBytes = 0;	// their bytes (summed over clients)
+	unsigned long long moveBytes = 0;	// bytes of all MoveThing messages sent by decisions
+	unsigned long long inferNs = 0;		// time spent in model inference
+	unsigned long long inferCalls = 0;
+};
+static SRShadowCounters g_SecShadow, g_MapShadow;
 
 // Output files.
 static FILE *g_StatsFile = nullptr;
@@ -222,6 +247,7 @@ static void sr_OpenFiles( )
 		statsHeader += std::string( "," ) + g_CategoryNames[c] + "_bytes";
 	}
 	statsHeader += ",monster_move_msgs,monster_dirchange_msgs,monster_move_bytes,monster_stuck_dirchange_msgs";
+	statsHeader += ",shadow_decisions,shadow_client_timed,shadow_needed,shadow_saved_msgs,shadow_saved_bytes,shadow_decision_move_bytes,shadow_infer_us";
 	g_StatsFile = sr_OpenCsv( "stats", statsHeader.c_str( ));
 
 	if ( sr_log_monsters )
@@ -237,7 +263,8 @@ static void sr_OpenFiles( )
 		g_DecisionsFile = sr_OpenCsv( "decisions",
 			"tic,netid,type,x,y,z,speed,old_dir,new_dir,movecount,timer_expired,"
 			"blocked_line,blocked_mobj,blocked_by_monster,free_mask,free_count,near64,near128,"
-			"target,target_is_player,target_dx,target_dy,target_dist,chasegoal,frightened,moved" );
+			"target,target_is_player,target_dx,target_dy,target_dist,chasegoal,frightened,moved,"
+			"context,pred,needed,move_msgs,move_bytes" );
 
 	g_FilesOpen = true;
 	Printf( "SmartReckoning: logging to %s_*.csv\n", g_FilePrefix.c_str( ));
@@ -253,6 +280,7 @@ static void sr_ResetSecond( )
 	g_SecMonsterDirChangeMsgs = 0;
 	g_SecMonsterMoveBytes = 0;
 	g_SecMonsterStuckDirChangeMsgs = 0;
+	g_SecShadow = SRShadowCounters( );
 }
 
 static void sr_ResetMap( )
@@ -267,6 +295,7 @@ static void sr_ResetMap( )
 	g_MapMonsterMoveMsgs = 0;
 	g_MapMonsterDirChangeMsgs = 0;
 	g_MapMonsterStuckDirChangeMsgs = 0;
+	g_MapShadow = SRShadowCounters( );
 	g_MapStartTic = gametic;
 	g_TicDirChangeActors.clear( );
 	g_TicActors.clear( );
@@ -321,6 +350,10 @@ void SR_OnCommandWritten( const char *commandName, unsigned int bytes )
 
 	if (( g_PendingMoveActor != nullptr ) && ( cat == SRCAT_MONSTER ))
 		g_SecMonsterMoveBytes += bytes;
+
+	// Shadow mode: MoveThing bytes caused by the decision being recorded.
+	if (( g_ActiveDecision != nullptr ) && ( g_PendingMoveActor != nullptr ) && ( g_PendingMoveActor == g_ActiveDecision->_actor ))
+		g_ActiveDecision->_moveBytes += bytes;
 }
 
 void SR_OnMoveThing( const AActor *actor, unsigned int bits, bool exact, bool toAll )
@@ -339,6 +372,9 @@ void SR_OnMoveThing( const AActor *actor, unsigned int bits, bool exact, bool to
 			g_TicDirChangeActors.insert( actor );
 		}
 	}
+
+	if ( toAll && ( g_ActiveDecision != nullptr ) && ( actor == g_ActiveDecision->_actor ))
+		g_ActiveDecision->_moveMsgs++;
 
 	SRActorTic &t = g_TicActors[actor];
 	t.moveMsgs++;
@@ -484,7 +520,9 @@ void SR_Tick( )
 			g_SecPackets.msgs, g_SecPackets.bytes, g_SecWireBytes );
 		for ( int c = 0; c < NUM_SRCATEGORIES; c++ )
 			fprintf( g_StatsFile, ",%llu,%llu", g_SecCategory[c].msgs, g_SecCategory[c].bytes );
-		fprintf( g_StatsFile, ",%llu,%llu,%llu,%llu\n", g_SecMonsterMoveMsgs, g_SecMonsterDirChangeMsgs, g_SecMonsterMoveBytes, g_SecMonsterStuckDirChangeMsgs );
+		fprintf( g_StatsFile, ",%llu,%llu,%llu,%llu", g_SecMonsterMoveMsgs, g_SecMonsterDirChangeMsgs, g_SecMonsterMoveBytes, g_SecMonsterStuckDirChangeMsgs );
+		fprintf( g_StatsFile, ",%llu,%llu,%llu,%llu,%llu,%llu,%llu\n", g_SecShadow.decisions, g_SecShadow.clientTimed, g_SecShadow.needed,
+			g_SecShadow.savedMsgs, g_SecShadow.savedBytes, g_SecShadow.moveBytes, g_SecShadow.inferNs / 1000 );
 		fflush( g_StatsFile );
 		sr_ResetSecond( );
 	}
@@ -509,17 +547,98 @@ void SR_Tick( )
 }
 
 //*****************************************************************************
-//	DIRECTION DECISIONS
+//	DIRECTION DECISIONS AND SHADOW MODE
 
 // Same tables as p_enemy.cpp (Doom's 8 movement directions, east = 0, counter-clockwise).
 static const fixed_t g_SRxspeed[8] = { FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341, 0, 46341 };
 static const fixed_t g_SRyspeed[8] = { 0, 46341, FRACUNIT, 46341, 0, -46341, -FRACUNIT, -46341 };
 
-SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( false )
+static const int SR_NUM_FEATURES = 35;
+
+SRDecisionContextScope::SRDecisionContextScope( SRDecisionContext context ) : _previous( g_DecisionContext )
 {
-	if (( sr_Active( ) == false ) || ( sr_log_decisions == false ) || ( g_DecisionsFile == nullptr ) || ( actor == nullptr ))
+	g_DecisionContext = context;
+}
+
+SRDecisionContextScope::~SRDecisionContextScope( )
+{
+	g_DecisionContext = _previous;
+}
+
+static bool sr_ShadowReady( )
+{
+	if ( sr_shadow == false )
+		return false;
+	if ( g_ModelTried == false )
+	{
+		g_ModelTried = true;
+		std::string err;
+		const char *path = sr_model.GetGenericRep( CVAR_String ).String;
+		if ( g_Model.Load( path, err ) == false )
+			Printf( "SmartReckoning: shadow mode off, %s\n", err.c_str( ));
+		else if ( g_Model.NumFeatures( ) != SR_NUM_FEATURES )
+		{
+			Printf( "SmartReckoning: shadow mode off, model has %d features, expected %d\n", g_Model.NumFeatures( ), SR_NUM_FEATURES );
+			g_Model = SRMlp( );
+		}
+		else
+			Printf( "SmartReckoning: shadow mode on, model %s (%d parameters)\n", path, g_Model.NumParameters( ));
+	}
+	return g_Model.Loaded( );
+}
+
+// The 35 model inputs, in the order of FEATURE_NAMES in analysis/export_mlp.py
+// (and of features() in analysis/train_direction_model.py).
+static void sr_DirectionFeatures( float *f, int oldDir, unsigned int freeMask, bool hasTarget, double dx, double dy,
+	bool targetIsPlayer, bool timer, int blockedLine, int blockedMobj, int blockedByMonster,
+	int near64, int near128, double speed, bool chaseGoal, bool frightened )
+{
+	int k = 0;
+	for ( int d = 0; d < 9; d++ )
+		f[k++] = ( oldDir == d );
+	unsigned int freeCount = 0;
+	for ( int d = 0; d < 8; d++ )
+	{
+		f[k++] = ( freeMask >> d ) & 1;
+		freeCount += ( freeMask >> d ) & 1;
+	}
+	const double dist = hasTarget ? sqrt( dx * dx + dy * dy ) : 0.0;
+	const bool has = hasTarget && ( dist > 0 );
+	f[k++] = has;
+	f[k++] = has ? static_cast<float>( dx / dist ) : 0.0f;
+	f[k++] = has ? static_cast<float>( dy / dist ) : 0.0f;
+	f[k++] = static_cast<float>( log1p( has ? dist : 0.0 ));
+	if ( has == false )
+		dx = dy = 0;
+	f[k++] = ( fabs( dx ) > 10 ) ? (( dx > 0 ) ? 1.0f : -1.0f ) : 0.0f;
+	f[k++] = ( fabs( dy ) > 10 ) ? (( dy > 0 ) ? 1.0f : -1.0f ) : 0.0f;
+	f[k++] = fabs( dy ) > fabs( dx );
+	f[k++] = targetIsPlayer;
+	f[k++] = timer;
+	f[k++] = blockedLine;
+	f[k++] = blockedMobj;
+	f[k++] = blockedByMonster;
+	f[k++] = static_cast<float>( freeCount );
+	f[k++] = static_cast<float>( log1p( near64 ));
+	f[k++] = static_cast<float>( log1p( near128 ));
+	f[k++] = static_cast<float>( speed );
+	f[k++] = chaseGoal;
+	f[k++] = frightened;
+}
+
+SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( false ), _pred( -1 ),
+	_moveMsgs( 0 ), _moveBytes( 0 ), _previous( nullptr )
+{
+	if (( sr_Active( ) == false ) || ( actor == nullptr ))
+		return;
+	const bool shadow = sr_ShadowReady( );
+	const bool logRow = sr_log_decisions && ( g_DecisionsFile != nullptr );
+	if (( shadow == false ) && ( logRow == false ))
 		return;
 	_active = true;
+	_previous = g_ActiveDecision;
+	g_ActiveDecision = this;
+	_context = g_DecisionContext;
 
 	_x = actor->x;
 	_y = actor->y;
@@ -568,14 +687,69 @@ SRDecisionScope::SRDecisionScope( AActor *actor ) : _actor( actor ), _active( fa
 				_near64++;
 		}
 	}
+
+	// Shadow mode: the model's guess, made before the decision with only
+	// what a client could know.
+	if ( shadow )
+	{
+		const AActor *t = actor->target;
+		float f[SR_NUM_FEATURES];
+		sr_DirectionFeatures( f, _oldDir, _freeMask, t != nullptr,
+			t ? FIXED2DBL( t->x - actor->x ) : 0.0, t ? FIXED2DBL( t->y - actor->y ) : 0.0,
+			t && t->player, _moveCount < 0, _blockedLine, _blockedMobj, _blockedByMonster,
+			_near64, _near128, FIXED2DBL( actor->Speed ),
+			( actor->flags5 & MF5_CHASEGOAL ) != 0, ( actor->flags4 & MF4_FRIGHTENED ) != 0 );
+		const auto t0 = std::chrono::steady_clock::now( );
+		_pred = g_Model.Predict( f );
+		const auto t1 = std::chrono::steady_clock::now( );
+		const unsigned long long ns = std::chrono::duration_cast<std::chrono::nanoseconds>( t1 - t0 ).count( );
+		g_SecShadow.inferNs += ns;
+		g_MapShadow.inferNs += ns;
+		g_SecShadow.inferCalls++;
+		g_MapShadow.inferCalls++;
+	}
 }
 
 SRDecisionScope::~SRDecisionScope( )
 {
-	if (( _active == false ) || ( g_DecisionsFile == nullptr ))
+	if ( _active == false )
 		return;
+	g_ActiveDecision = _previous;
 
 	AActor *a = _actor;
+	const int newDir = a->movedir;
+	const bool timer = _moveCount < 0;
+	const bool moved = ( a->x != _x ) || ( a->y != _y );
+
+	// Would a model-equipped client still need a MoveThing for this decision?
+	// - Blocked step in A_Chase: the client's own step fails at the same
+	//   moment, so it applies the model's guess. Needed only if the guess is
+	//   wrong.
+	// - Anything else (step counter ran out, just attacked, ...): the client
+	//   cannot know the moment and keeps its old direction. Needed only if the
+	//   direction actually changes.
+	const bool clientTimed = ( _context == SRCTX_CHASE ) && ( timer == false );
+	int needed = -1;
+	if ( _pred >= 0 )
+	{
+		needed = clientTimed ? ( _pred != newDir ) : ( newDir != _oldDir );
+		for ( SRShadowCounters *c : { &g_SecShadow, &g_MapShadow } )
+		{
+			c->decisions++;
+			c->clientTimed += clientTimed;
+			c->needed += needed;
+			c->moveBytes += _moveBytes;
+			if ( needed == 0 )
+			{
+				c->savedMsgs += _moveMsgs;
+				c->savedBytes += _moveBytes;
+			}
+		}
+	}
+
+	if (( g_DecisionsFile == nullptr ) || ( sr_log_decisions == false ))
+		return;
+
 	const AActor *t = a->target;
 	int targetId = -1, targetIsPlayer = 0;
 	double tdx = 0, tdy = 0, tdist = -1;
@@ -593,14 +767,14 @@ SRDecisionScope::~SRDecisionScope( )
 		freeCount += ( _freeMask >> d ) & 1;
 
 	fprintf( g_DecisionsFile,
-		"%d,%u,%s,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%.4f,%.4f,%.2f,%d,%d,%d\n",
+		"%d,%u,%s,%.4f,%.4f,%.4f,%.3f,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d,%d,%d,%.4f,%.4f,%.2f,%d,%d,%d,%s,%d,%d,%u,%u\n",
 		gametic - g_MapStartTic, a->NetID, a->GetClass( )->TypeName.GetChars( ),
 		FIXED2DBL( _x ), FIXED2DBL( _y ), FIXED2DBL( a->z ), FIXED2DBL( a->Speed ),
-		_oldDir, a->movedir, _moveCount, _moveCount < 0,
+		_oldDir, newDir, _moveCount, timer,
 		_blockedLine, _blockedMobj, _blockedByMonster, _freeMask, freeCount, _near64, _near128,
 		targetId, targetIsPlayer, tdx, tdy, tdist,
-		( a->flags5 & MF5_CHASEGOAL ) != 0, ( a->flags4 & MF4_FRIGHTENED ) != 0,
-		( a->x != _x ) || ( a->y != _y ));
+		( a->flags5 & MF5_CHASEGOAL ) != 0, ( a->flags4 & MF4_FRIGHTENED ) != 0, moved,
+		g_ContextNames[_context], _pred, needed, _moveMsgs, _moveBytes );
 }
 
 //*****************************************************************************
@@ -628,4 +802,20 @@ CCMD( sr_stats )
 
 	Printf( "  monster MoveThing msgs: %llu (of which direction changes: %llu, for monsters that did not move: %llu)\n",
 		g_MapMonsterMoveMsgs, g_MapMonsterDirChangeMsgs, g_MapMonsterStuckDirChangeMsgs );
+
+	if ( g_MapShadow.decisions > 0 )
+	{
+		const SRShadowCounters &c = g_MapShadow;
+		const unsigned long long monsterBytes = g_MapCategory[SRCAT_MONSTER].bytes;
+		unsigned long long allBytes = 0;
+		for ( int k = 0; k < NUM_SRCATEGORIES; k++ )
+			allBytes += g_MapCategory[k].bytes;
+		Printf( "  shadow: %llu decisions, %llu seen coming by the client, %llu still need a message (%.1f%%)\n",
+			c.decisions, c.clientTimed, c.needed, 100.0 * c.needed / c.decisions );
+		Printf( "  shadow: would save %llu MoveThing msgs, %llu bytes = %.1f%% of monster bytes, %.1f%% of all command bytes\n",
+			c.savedMsgs, c.savedBytes, monsterBytes ? 100.0 * c.savedBytes / monsterBytes : 0.0,
+			allBytes ? 100.0 * c.savedBytes / allBytes : 0.0 );
+		Printf( "  shadow: inference %.2f us per call (%llu calls)\n",
+			c.inferCalls ? c.inferNs / 1000.0 / c.inferCalls : 0.0, c.inferCalls );
+	}
 }

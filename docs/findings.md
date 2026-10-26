@@ -122,3 +122,50 @@ Rule accuracy by why the monster turned:
 - *Timing:* the client sees blocked decisions itself (it runs the same walking code), but cannot know when the random step counter runs out (17% of NUTS decisions, 34% on normal maps). The server could send the counter, one byte, with the last correction.
 - *Divergence:* the free-direction test here uses the server's exact world. On a client, every wrong guess moves a monster to a slightly wrong place, which can change other monsters' free directions. This compounding has to be measured in a live, closed-loop test, which is where the player-relevance tolerance comes in.
 - *Bots:* all decisions come from bot-played runs.
+
+## 5. Shadow mode: the direction model running live (26 Oct 2026, shadow_batch1)
+
+**What shadow mode is:** the server runs the MLP from section 4 on every monster direction decision, live, and decides whether a client that had the same model would still need the MoveThing message. Nothing that is sent changes: stock clients get everything as before. The server only counts which messages would be avoidable. Enabled with `+sr_shadow 1 +sr_model models/direction_mlp_v1.txt`.
+
+**When is a message still needed?**
+
+- The monster's step is **blocked** (`A_Chase`, step fails): the client's own copy of the monster is blocked at the same moment, so the client applies the model's guess. The message is needed only if the guess is wrong.
+- Anything else (the **step timer ran out**, the turn right **after an attack**, ...): the client cannot know the moment and keeps walking in the old direction. The message is needed only if the direction actually changes.
+
+**Checks:** the C++ network in the server gives the same prediction as the Python model on 100% of the decisions of a test run. The model was trained on dataset1 (section 4); these runs are new.
+
+**Setup:** `scripts/bot_run.sh <map> 90 3 +sr_shadow 1 ...`, 3 runs per map, one headless spectator client. Mean ± standard deviation:
+
+| | MAP01 | NUTS |
+|---|---|---|
+| Traffic to the client (wire) | 2.69 ± 0.03 KB/s | 129 ± 24 KB/s |
+| Monster share of command bytes | 10.4 ± 1.1% | 92.6 ± 0.8% |
+| Decisions the client sees coming (blocked step) | 61 ± 2% | 78 ± 2% |
+| Decisions that would still need a message | 48 ± 7% | **18 ± 2%** |
+| Decision MoveThing bytes avoidable | 47 ± 8% | 81 ± 2% |
+| Monster command bytes avoidable | 28 ± 3% | **58.5 ± 3.0%** |
+| **All command bytes avoidable** | 2.9 ± 0.1% | **54.2 ± 3.3%** |
+| Model CPU time on the server | 0.16 ms per s | 36 ± 10 ms per s (~1 ms per tic, 3.6% of one core) |
+
+Where the remaining needed messages come from:
+
+| Kind of decision | NUTS: share of decisions / needed / share of all needed messages | MAP01: same |
+|---|---|---|
+| Blocked step (client sees it coming) | 79% / 7.6% / 34% | 61% / 43% / 55% |
+| Step timer ran out | 19% / 52% / 56% | 29% / 51% / 31% |
+| After an attack | 2.5% / 67% / 10% | 10% / 71% / 15% |
+
+**Reading:**
+
+1. On a crowded map, a client running the 4,681-parameter network would make **about 54% of the server's traffic unnecessary**, live and in closed loop with the real game. The offline ceiling in section 4 was about 70%; the gap is the decisions whose moment the client cannot see.
+2. On blocked steps, the model is wrong only 7.6% of the time on NUTS. The largest remaining source is the **step timer** (56% of the remaining messages): after every turn, Doom draws a new random step count (`movecount = pr_trywalk() & 15`), which the client cannot know.
+3. On MAP01 the saving on monster traffic is 28%, but only 2.9% of all traffic, because with a handful of monsters the players' own updates dominate. The method matters where monsters dominate the traffic.
+4. CPU cost is acceptable: about 1 ms per tic on NUTS, in double precision, against a 28.6 ms tic budget.
+
+**Ideas this suggests (not yet done):**
+
+- *Shared randomness for the step timer:* draw `movecount` from a hash of (monster ID, tic) that client and server can both compute, instead of the global random generator. Monsters would behave statistically the same (uniform 0–15), but the client would know when they turn. This is a small change to game mechanics, which the brief allows ("minimal impact"); the same could cover the two random choices inside `P_NewChaseDir`.
+- *After an attack:* the client sees the attack state, so it could also know these moments.
+- *Player relevance:* tolerate wrong guesses for monsters that do not matter to the player yet.
+
+**Not yet tested:** a real model-equipped client (the "virtual client" assumes the client's world equals the server's), packet loss, human players, more than one client.

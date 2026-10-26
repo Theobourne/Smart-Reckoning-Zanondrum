@@ -42,7 +42,9 @@ No code, no data, no measurements, no trained model.
   - [x] Decision log in the server (`*_decisions.csv`: what each monster knew when it turned, and what it chose), 26 Oct 2026
   - [x] Dataset 1: MAP01–06 and NUTS, 2 bot runs each, ~2.5 M decisions
   - [x] First experiment (findings.md section 4): Doom's own rule predicts 94% of NUTS decisions, and a small neural network learns it from data alone (93.7%)
-  - [ ] Closed-loop simulation: replay a run with the predictor on the client side and measure how wrong guesses compound
+  - [x] Shadow mode (findings.md section 5): the model runs live in the server; on NUTS a model-equipped client would make ~54% of all traffic unnecessary, 26 Oct 2026
+  - [ ] Shared randomness for the step timer (the largest remaining source of messages)
+  - [ ] GRU version of the direction model, to compare with the MLP
   - [ ] Learned player-relevance model (chance a monster affects the player soon), to set the tolerance
   - [ ] More maps (Cacowards) and custom-monster mods, where no hand-written rule exists
 - [ ] Step 4: Export to ONNX, run it inside the engine, and check that server and client predict identically

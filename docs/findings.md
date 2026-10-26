@@ -169,3 +169,43 @@ Where the remaining needed messages come from:
 - *Player relevance:* tolerate wrong guesses for monsters that do not matter to the player yet.
 
 **Not yet tested:** a real model-equipped client (the "virtual client" assumes the client's world equals the server's), packet loss, human players, more than one client.
+
+## 6. Shared random numbers (26 Oct 2026, rng_batch1 and rng_batch2)
+
+**Idea:** the two largest sources of messages left in section 5 are Doom's dice: the random step counter (the client cannot know when a monster will turn) and the two coin flips inside `P_NewChaseDir` (the client cannot know which way). With `+sr_shared_rng 1`, a monster's decisions draw these numbers from its own stream instead of the global generator: a hash (splitmix64) of the seed, the monster's ID, its decision counter and a fixed slot per kind of draw. The numbers are still uniform, so monsters behave statistically the same, but a client could compute them. Because every kind of draw has its own slot, the dice of a decision are known before it runs.
+
+This changes the game (unlike shadow mode, which only observes), so two questions: does the game still play the same, and how much more could be saved?
+
+**Per-draw check (by construction and measured):** in a test run with shared numbers, the axis swap came up 21.6% of the time (stock rule: 55/256 = 21.5%), the search order 48% / 52%, and the new step counter was spread evenly over 0–15.
+
+**Game impact (rng_batch1):** 3 runs per map with stock and 3 with shared numbers, otherwise identical (3 bots, 90 s, one spectator client). Mean ± standard deviation, Welch t-test (`analysis/compare_rng.py`):
+
+| Measure | MAP01 stock / shared (p) | MAP03 stock / shared (p) | NUTS stock / shared (p) |
+|---|---|---|---|
+| Turns per awake monster per second | 1.74 / 1.73 (0.98) | 1.63 / 1.53 (0.44) | 5.12 / 5.97 (0.21) |
+| Turns caused by the step counter | 32.6% / 29.7% (0.33) | 32.3% / 31.0% (0.44) | 18.4% / 18.3% (0.92) |
+| Monster attacks per awake monster per second | 0.113 / 0.127 (0.64) | 0.191 / 0.255 (0.18) | 0.130 / 0.119 (0.35) |
+| Monsters killed per minute | 4.8 / 4.5 (0.74) | 9.5 / 7.6 (0.54) | 1,621 / 1,077 (0.08) |
+| Player damage per minute | 343 / 431 (0.27) | 775 / 717 (0.28) | 1,413 / 709 (0.48) |
+| Stuck share of direction changes | 0.04% / 0% (0.42) | 0.5% / 0.1% (0.28) | 16.0% / 23.5% (0.06) |
+
+No difference is statistically significant at n = 3. Bot runs vary a lot from run to run, so these tests are weak. Two NUTS measures are borderline (stuck share p = 0.06, kills p = 0.08); this needs more runs (about 10 per setting) before claiming "no impact".
+
+**Savings (rng_batch2):** new model v2 (`models/direction_mlp_v2_dice.txt`, 4,873 parameters), the same MLP with three more inputs: whether shared numbers are in use, and the outcome of the two coin flips. Trained on the shared runs of rng_batch1 (3.3 M decisions), tested live in shadow mode on 3 new runs per map (seeds 4–6):
+
+| | MAP01 | MAP03 | NUTS |
+|---|---|---|---|
+| Turns the client sees coming | 85 ± 1% | 81 ± 8% | 98 ± 0.4% |
+| Model correct (live) | 61–78% | 61–90% | **99.9%** |
+| Turns still needing a message | 38 ± 8% | 33 ± 12% | **1.6 ± 0.2%** |
+| Monster command bytes avoidable | 29 ± 6% | 24 ± 4% | **80 ± 3%** |
+| **All command bytes avoidable** | 2.1 ± 0.4% | 2.7 ± 0.8% | **73.8 ± 4.2%** |
+| Model CPU time | 0.1 ms/s | 0.1 ms/s | 31 ms/s |
+
+For comparison, on NUTS in the same conditions: stock numbers with model v1, 53.7 ± 5.6%; shared numbers with model v1 (no dice inputs), 68.5 ± 3.0%.
+
+**Reading:**
+
+1. With shared random numbers, monster movement on a crowded map becomes almost fully predictable for a client: 99.9% of turns. About 98% of the direction-change bytes, 80% of monster traffic and **74% of all server traffic** would be avoidable. The rest of the monster traffic is attacks, sounds and state changes, which stay authoritative by design.
+2. On normal Doom II maps the model is much weaker (61–90% depending on the run), because it had only a few thousand training decisions from those maps (99% of the data is NUTS). More normal-map data is the obvious fix. Even perfect prediction would save only about 10% of total traffic there, since monsters are a small part of it.
+3. Whether shared numbers change how the game plays is not settled: no significant difference at n = 3, but two NUTS measures are borderline.

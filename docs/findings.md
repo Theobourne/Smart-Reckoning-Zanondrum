@@ -208,4 +208,19 @@ For comparison, on NUTS in the same conditions: stock numbers with model v1, 53.
 
 1. With shared random numbers, monster movement on a crowded map becomes almost fully predictable for a client: 99.9% of turns. About 98% of the direction-change bytes, 80% of monster traffic and **74% of all server traffic** would be avoidable. The rest of the monster traffic is attacks, sounds and state changes, which stay authoritative by design.
 2. On normal Doom II maps the model is much weaker (61–90% depending on the run), because it had only a few thousand training decisions from those maps (99% of the data is NUTS). More normal-map data is the obvious fix. Even perfect prediction would save only about 10% of total traffic there, since monsters are a small part of it.
-3. Whether shared numbers change how the game plays is not settled: no significant difference at n = 3, but two NUTS measures are borderline.
+3. Whether shared numbers change how the game plays: see the 10-run test below (no measurable change).
+
+**Game impact, 10 runs per setting (rng_batch1 seeds 1–3 + rng_batch3 seeds 7–13):** MAP01 and NUTS, 10 runs with stock and 10 with shared numbers each, same conditions as above (shadow mode was on in seeds 1–3; it does not change gameplay). All 28 new runs ended cleanly.
+
+| Measure | MAP01 stock / shared (p) | NUTS stock / shared (p) |
+|---|---|---|
+| Turns per awake monster per second | 1.73 / 1.59 (0.14) | 5.29 / 5.20 (0.78) |
+| Turns caused by the step counter | 30.5% / 32.9% (0.17) | 18.5% / 19.6% (0.05) |
+| Spread of new directions (bits) | 2.98 / 2.97 (0.52) | 3.07 / 3.06 (0.53) |
+| Stuck share of direction changes | 0.01% / 0.02% (0.84) | 18.5% / 19.6% (0.55) |
+| Monster attacks per awake monster per second | 0.117 / 0.121 (0.83) | 0.130 / 0.129 (0.76) |
+| Monsters killed per minute | 4.3 / 4.5 (0.55) | 1,025 / 784 (0.42) |
+| Player damage per minute | 384 / 376 (0.80) | 1,022 / 1,116 (0.83) |
+| Player deaths per minute | 3.1 / 3.0 (0.74) | 10.5 / 11.8 (0.81) |
+
+**Reading:** the two borderline results at n = 3 disappeared (NUTS stuck share p = 0.55, kills p = 0.42); they were noise. Of 16 tests, one is at p = 0.05 (NUTS step-counter share, 18.5% vs 19.6%), which is what chance alone gives in 16 tests (corrected threshold 0.05/16 ≈ 0.003). Measured differences are small next to the run-to-run variation. Conclusion: **no measurable effect of shared random numbers on monster behaviour or on game difficulty** at this sample size. Caveat: bots play, not humans; kills and player damage vary a lot between runs (NUTS kills ± 60–70%), so only large effects on those could be detected. Per-run values: `data/runs/rng_combined/compare_rng_per_run.csv`.

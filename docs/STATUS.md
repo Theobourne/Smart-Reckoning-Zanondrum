@@ -43,8 +43,8 @@ No code, no data, no measurements, no trained model.
   - [x] Dataset 1: MAP01–06 and NUTS, 2 bot runs each, ~2.5 M decisions
   - [x] First experiment (findings.md section 4): Doom's own rule predicts 94% of NUTS decisions, and a small neural network learns it from data alone (93.7%)
   - [x] Shadow mode (findings.md section 5): the model runs live in the server; on NUTS a model-equipped client would make ~54% of all traffic unnecessary, 26 Oct 2026
-  - [x] Shared random numbers (findings.md section 6): with model v2, 99.9% of NUTS turns predicted, ~74% of all traffic avoidable; game impact not significant at n = 3 (two borderline NUTS measures), 26 Oct 2026
-  - [ ] More runs for the game-impact test (~10 per setting)
+  - [x] Shared random numbers (findings.md section 6): with model v2, 99.9% of NUTS turns predicted, ~74% of all traffic avoidable; 26 Oct 2026
+  - [x] Game-impact test, 10 runs per setting on MAP01 and NUTS: no measurable change in monster behaviour or difficulty (findings.md section 6), 26 Oct 2026
   - [ ] More normal-map training data (models are 99% NUTS-trained)
   - [ ] Real model-equipped client instead of the shadow client, with error measurements and a WSL build to watch
   - [ ] GRU version of the direction model, to compare with the MLP

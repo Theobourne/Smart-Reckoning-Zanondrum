@@ -64,7 +64,8 @@ def run_measures(prefix_path):
         pl = pd.read_csv(pl_path, usecols=["tic", "player", "health"])
         dmg = deaths = 0
         for _, g in pl.groupby("player"):
-            h = g.sort_values("tic")["health"].to_numpy()
+            # clip at 0: telefrags and gibbing push health far below zero
+            h = np.clip(g.sort_values("tic")["health"].to_numpy(), 0, None)
             dh = np.diff(h)
             dmg += -dh[dh < 0].sum()
             deaths += int(((h[:-1] > 0) & (h[1:] <= 0)).sum())
